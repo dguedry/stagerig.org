@@ -13,7 +13,7 @@ const API = DEV ? 'http://127.0.0.1:8787/v1' : 'https://library.stagerig.org/v1'
 // The Google OAuth Web client the sign-in button belongs to (library/README.md,
 // "Going live"). Not a secret. While it is still the placeholder the page
 // browses and downloads but does not offer a sign-in.
-const GOOGLE_CLIENT_ID = 'YOUR_WEB_CLIENT_ID';
+const GOOGLE_CLIENT_ID = '675919577227-urf626t9siet2vsrdh72evqjvfcmog0v.apps.googleusercontent.com';
 const GOOGLE_READY = GOOGLE_CLIENT_ID !== 'YOUR_WEB_CLIENT_ID';
 
 // The session, kept in the browser so a player stays signed in between visits.
