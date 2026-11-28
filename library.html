@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StageRig library: sounds the players share</title>
+<meta name="description" content="Ready sounds for StageRig, shared by the people who play it. Free to use for anything. Download one, or share your own.">
+<link rel="canonical" href="https://stagerig.org/library.html">
+<meta property="og:title" content="StageRig library: sounds the players share">
+<meta property="og:description" content="Ready sounds for StageRig, shared by the people who play it. Free to use for anything.">
+<meta property="og:image" content="https://stagerig.org/assets/img/social.jpg">
+<meta property="og:url" content="https://stagerig.org/library.html">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#05101c">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/img/icon-256.png">
+<link rel="preload" href="assets/fonts/montserrat.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="library.css?v=1">
+</head>
+<body>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="brand" href="index.html" aria-label="StageRig, home page">
+    <img src="assets/img/wordmark.svg" alt="StageRig" width="140" height="30">
+  </a>
+  <nav aria-label="Sections">
+    <a href="index.html#stagerig">StageRig</a>
+    <a href="index.html#os">StageRig OS</a>
+    <a href="index.html#vstenv">VST Environment</a>
+    <a href="library.html" aria-current="page">Library</a>
+    <a class="nav-cta" href="index.html#start">Get started</a>
+  </nav>
+</header>
+
+<main id="main">
+
+<section class="product library" id="library">
+  <div class="intro">
+    <p class="eyebrow">The library</p>
+    <h2>Sounds the players share</h2>
+    <p class="lede">A ready sound is a whole StageRig program in one small file:
+      its instruments, effects, splits and levels. These were made by people who
+      play StageRig, and every one is free to use for anything, on stage or on a
+      record, with nothing owed to anyone.</p>
+  </div>
+
+  <div class="lib-bar">
+    <label class="search">
+      <span class="visually-hidden">Search the sounds</span>
+      <input id="search" type="search" placeholder="Search by name, description or plugin" autocomplete="off">
+    </label>
+    <div class="account" id="account">
+      <button class="button small" type="button" id="sign-in" hidden>Sign in with Google</button>
+      <span class="who" id="who" hidden></span>
+      <button class="button primary small" type="button" id="share-button" hidden>Share a sound</button>
+      <button class="button small" type="button" id="sign-out" hidden>Sign out</button>
+    </div>
+  </div>
+
+  <div class="tabs kinds" role="tablist" aria-label="Kind of sound" id="kinds"></div>
+
+  <p class="lib-status" id="status" aria-live="polite">Loading the sounds…</p>
+
+  <ul class="sounds" id="sounds"></ul>
+
+  <p class="rig-note">On the rig: <b>+ Add instrument &#9656; Ready sound &#9656; Open a sound
+    file…</b> opens a downloaded file into the program you are on. A sound plays
+    through the plugins its card lists; the ones you do not have are left out and
+    StageRig says so.</p>
+
+  <section class="share-panel" id="share-panel" hidden aria-labelledby="share-title">
+    <div>
+      <h3 id="share-title">Share a sound</h3>
+      <p id="share-help">Save a program as a sound in StageRig (<b>Save as a sound…</b>
+        on the program), then choose that file here. It lands in <b>My sounds</b>,
+        beside StageRig's settings.</p>
+      <p>What you share is placed in the public domain: anyone may use it,
+        change it and pass it on, for anything, without asking. Share only
+        sounds you made yourself. A plugin's saved settings are yours to share;
+        a sampled instrument's files never travel with a sound, only the
+        settings that point to it.</p>
+    </div>
+    <form id="share-form" class="share-form" novalidate>
+      <label class="file-field" id="file-field">
+        <span>Sound file</span>
+        <input type="file" id="file" accept=".stagerig-sound,application/json">
+        <span class="file-name" id="file-name">Choose a .stagerig-sound file…</span>
+      </label>
+      <label>
+        <span>Name <small id="name-count"></small></span>
+        <input type="text" id="name" maxlength="60" required placeholder="As StageRig's menu will list it">
+      </label>
+      <label>
+        <span>Kind</span>
+        <select id="kind"></select>
+      </label>
+      <label>
+        <span>A sentence about it <small id="about-count"></small></span>
+        <textarea id="about" maxlength="300" rows="2" placeholder="What it is for, or what makes it good"></textarea>
+      </label>
+      <p class="plugins-line" id="plugins-line"></p>
+      <label class="check" id="licence-field">
+        <input type="checkbox" id="licence" required>
+        <span>I made this and I place it in the public domain (CC0)</span>
+      </label>
+      <p class="form-error" id="form-error" role="alert" hidden></p>
+      <p class="form-actions">
+        <button class="button primary" type="submit" id="submit">Share it</button>
+        <button class="button" type="button" id="cancel">Cancel</button>
+      </p>
+    </form>
+  </section>
+
+  <section class="admin-panel" id="admin-panel" hidden aria-labelledby="admin-title">
+    <p class="eyebrow">Admin</p>
+    <h3 id="admin-title">Reports</h3>
+    <p class="admin-note">What players flagged. Hiding a sound takes it off the
+      page for everyone but admins; banning stops a player from sharing any
+      more, and hides nothing by itself.</p>
+    <ul class="reports" id="reports"></ul>
+    <h3>Banned players</h3>
+    <ul class="banned" id="banned"></ul>
+  </section>
+</section>
+
+</main>
+
+<footer class="foot">
+  <img src="assets/img/wordmark.svg" alt="StageRig" width="117" height="25">
+  <nav aria-label="Projects on GitHub">
+    <span>Source on GitHub:</span>
+    <a href="https://github.com/dguedry/stagerig">StageRig</a>
+    <a href="https://github.com/dguedry/stagerig-os">StageRig OS</a>
+    <a href="https://github.com/dguedry/vstenv">VST Environment</a>
+    <a href="https://github.com/dguedry/stagerig/issues">Report a problem</a>
+  </nav>
+  <p>Free software under the GPL-3.0. The sounds in the library are placed in
+    the public domain (CC0) by the people who share them. Plugin names belong
+    to their makers, and none of these projects is affiliated with them.</p>
+</footer>
+
+<script type="module" src="library.js?v=1"></script>
+</body>
+</html>

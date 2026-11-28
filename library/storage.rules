@@ -1,0 +1,26 @@
+// The community library's Storage rules: the sound files themselves.
+// A file is sounds/{id}.stagerig-sound, {id} the Firestore document's id.
+// Rules here cannot see who owns that document, so an upload only has to be
+// signed in, not banned, small and JSON; a file with no document is
+// unreachable and swept by the admin page (SCHEMA.md).
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /sounds/{file} {
+      // Anyone may download.
+      allow read: if true;
+
+      // Signed in, not banned, a .stagerig-sound name, under 1 MB, JSON.
+      allow create, update: if request.auth != null
+          && !firestore.exists(/databases/(default)/documents/banned/$(request.auth.uid))
+          && file.matches('[A-Za-z0-9_-]+[.]stagerig-sound')
+          && request.resource.size < 1024 * 1024
+          && request.resource.contentType == 'application/json';
+
+      // Only an admin removes a file (sweeping ones with no document).
+      allow delete: if request.auth != null
+          && firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid));
+    }
+  }
+}

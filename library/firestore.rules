@@ -1,0 +1,168 @@
+// The community library's Firestore rules. The data model is SCHEMA.md;
+// test-rules.mjs checks every line of this against the emulator.
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    // ---- who is asking -------------------------------------------------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(db)/documents/admins/$(request.auth.uid));
+    }
+
+    function isBanned() {
+      return signedIn() && exists(/databases/$(db)/documents/banned/$(request.auth.uid));
+    }
+
+    // The keys an update touched.
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // ---- what a sound looks like ----------------------------------------
+
+    // StageRig's twelve kinds (SfzSynth::categories), in its order.
+    function kinds() {
+      return ['Pianos & Keys', 'Organs', 'Guitars', 'Bass', 'Strings', 'Woodwinds',
+              'Brass', 'Mallets & Bells', 'Drums & Percussion', 'Synths', 'Voices', 'Other'];
+    }
+
+    function nameOk(d) {
+      return d.name is string && d.name.size() >= 1 && d.name.size() <= 60;
+    }
+
+    function kindOk(d) {
+      return d.kind is string && d.kind in kinds();
+    }
+
+    // `about` may be left out (the app leaves an empty one out of the file).
+    function aboutOk(d) {
+      return !('about' in d) || (d.about is string && d.about.size() <= 300);
+    }
+
+    // One entry of `plugins`: {name, format, maker}, all strings, and `id`
+    // (the plugin's file or identifier, so StageRig knows it without a scan)
+    // when the sharer had it.
+    function pluginOk(ps, i) {
+      return ps.size() <= i
+          || (ps[i] is map
+              && ps[i].keys().hasOnly(['name', 'format', 'maker', 'id'])
+              && ps[i].keys().hasAll(['name', 'format', 'maker'])
+              && ps[i].name is string && ps[i].name.size() <= 120
+              && ps[i].format is string && ps[i].format.size() <= 40
+              && ps[i].maker is string && ps[i].maker.size() <= 120
+              && (!('id' in ps[i]) || (ps[i].id is string && ps[i].id.size() <= 500)));
+    }
+
+    // Rules cannot loop, so each slot is checked by hand. A sound plays
+    // through a handful of plugins; 24 is far more than any real one.
+    function pluginsOk(ps) {
+      return ps is list && ps.size() <= 24
+          && pluginOk(ps, 0) && pluginOk(ps, 1) && pluginOk(ps, 2) && pluginOk(ps, 3)
+          && pluginOk(ps, 4) && pluginOk(ps, 5) && pluginOk(ps, 6) && pluginOk(ps, 7)
+          && pluginOk(ps, 8) && pluginOk(ps, 9) && pluginOk(ps, 10) && pluginOk(ps, 11)
+          && pluginOk(ps, 12) && pluginOk(ps, 13) && pluginOk(ps, 14) && pluginOk(ps, 15)
+          && pluginOk(ps, 16) && pluginOk(ps, 17) && pluginOk(ps, 18) && pluginOk(ps, 19)
+          && pluginOk(ps, 20) && pluginOk(ps, 21) && pluginOk(ps, 22) && pluginOk(ps, 23);
+    }
+
+    // A new sound, in full. `id` is the document's id.
+    function newSoundOk(d, id) {
+      return d.keys().hasOnly(['name', 'kind', 'about', 'plugins', 'file', 'size', 'uploaderUid',
+                               'uploaderName', 'licence', 'stagerigVersion', 'createdAt',
+                               'downloads', 'stars', 'hidden'])
+          && d.keys().hasAll(['name', 'kind', 'plugins', 'file', 'size', 'uploaderUid',
+                              'uploaderName', 'licence', 'createdAt', 'downloads', 'stars', 'hidden'])
+          && nameOk(d) && kindOk(d) && aboutOk(d)
+          && pluginsOk(d.plugins)
+          && d.file == 'sounds/' + id + '.stagerig-sound'
+          && d.size is int && d.size >= 0 && d.size <= 1048576
+          && d.uploaderUid == request.auth.uid
+          && d.uploaderName is string && d.uploaderName.size() >= 1 && d.uploaderName.size() <= 80
+          && d.licence == 'CC0-1.0'
+          && (!('stagerigVersion' in d) || (d.stagerigVersion is string && d.stagerigVersion.size() <= 20))
+          && d.createdAt == request.time
+          && d.downloads == 0
+          && d.stars == 0
+          && d.hidden == false;
+    }
+
+    // ---- sounds ----------------------------------------------------------
+
+    match /sounds/{id} {
+      // Anyone may read a sound that is not hidden; admins read them all.
+      allow read: if resource.data.hidden == false || isAdmin();
+
+      // Sharing needs a Google sign-in, no ban, and exactly these fields.
+      allow create: if signedIn() && !isBanned() && newSoundOk(request.resource.data, id);
+
+      // Three kinds of change, and nothing else:
+      allow update: if ownerEdit() || downloadBump() || adminHide();
+
+      // The owner may change the name, kind and sentence.
+      function ownerEdit() {
+        return signedIn()
+            && resource.data.uploaderUid == request.auth.uid
+            && changed().hasOnly(['name', 'kind', 'about'])
+            && nameOk(request.resource.data) && kindOk(request.resource.data) && aboutOk(request.resource.data);
+      }
+
+      // Anyone, signed in or not, may count one download. Written on the
+      // data, so it covers both the web page's updateDoc(increment(1)) and
+      // StageRig's bare transform write.
+      function downloadBump() {
+        return changed().hasOnly(['downloads'])
+            && request.resource.data.downloads == resource.data.downloads + 1;
+      }
+
+      // An admin may hide a sound, or show it again.
+      function adminHide() {
+        return isAdmin()
+            && changed().hasOnly(['hidden'])
+            && request.resource.data.hidden is bool;
+      }
+
+      allow delete: if isAdmin() || (signedIn() && resource.data.uploaderUid == request.auth.uid);
+    }
+
+    // ---- reports ---------------------------------------------------------
+
+    match /reports/{id} {
+      allow read, update, delete: if isAdmin();
+      allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['target', 'uid', 'reason', 'createdAt'])
+          && request.resource.data.keys().hasAll(['target', 'uid', 'reason', 'createdAt'])
+          && request.resource.data.target is string
+          && request.resource.data.target.matches('sounds/[A-Za-z0-9_-]+')
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.reason is string
+          && request.resource.data.reason.size() >= 1 && request.resource.data.reason.size() <= 300
+          && request.resource.data.createdAt == request.time;
+    }
+
+    // ---- admins and banned users -------------------------------------------
+
+    // Only the Firebase console makes an admin. You may read your own doc,
+    // to learn that you are one.
+    match /admins/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Admins ban and unban; admins read the list (to show Unban); a banned
+    // user may read their own doc, to learn why.
+    match /banned/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create, update: if isAdmin()
+          && request.resource.data.keys().hasOnly(['reason'])
+          && request.resource.data.reason is string
+          && request.resource.data.reason.size() <= 300;
+      allow delete: if isAdmin();
+    }
+  }
+}

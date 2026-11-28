@@ -1,0 +1,15 @@
+{
+  "name": "stagerig-library-rules",
+  "private": true,
+  "description": "Security rules for the StageRig community library, with their tests. Run against the Firebase emulator; see README.md.",
+  "type": "module",
+  "scripts": {
+    "test": "firebase emulators:exec --project demo-stagerig \"node test-rules.mjs\"",
+    "emulator": "firebase emulators:start --project demo-stagerig",
+    "seed": "node seed.mjs"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.0",
+    "firebase": "^12.0.0"
+  }
+}
