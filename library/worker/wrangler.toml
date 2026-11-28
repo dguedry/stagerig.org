@@ -26,7 +26,11 @@ migrations_dir = "migrations"
 binding = "FILES"
 bucket_name = "stagerig-library"
 
-# Secrets, not here: SESSION_SECRET (wrangler secret put SESSION_SECRET: any
-# long random string; signing sessions) and GOOGLE_CLIENT_IDS (the OAuth
-# client ids the tokens may be for, comma-separated: the desktop app's and
-# the page's). In development they come from .dev.vars, with DEV_FAKE_GOOGLE=1.
+# Secrets, not here (wrangler secret put <NAME>): SESSION_SECRET (any long
+# random string; signs the sessions), GOOGLE_CLIENT_IDS (the OAuth client ids
+# a sign-in may be for, comma-separated: the page's Web client and StageRig's
+# Desktop client), and GOOGLE_DESKTOP_CLIENT_ID / GOOGLE_DESKTOP_CLIENT_SECRET
+# (the Desktop client again, with the secret Google issues for it: StageRig
+# sends its sign-in code here and this Worker trades it for the tokens, so the
+# secret is nowhere in StageRig or its repository). In development they come
+# from .dev.vars, with DEV_FAKE_GOOGLE=1.

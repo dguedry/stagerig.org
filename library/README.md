@@ -75,14 +75,20 @@ time, or for a clean account.
 
 3. The bucket for the files: `wrangler r2 bucket create stagerig-library`.
 
-4. The two secrets. `SESSION_SECRET` signs the session tokens: any long
-   random string (`openssl rand -base64 48`). `GOOGLE_CLIENT_IDS` is the
-   OAuth client ids a sign-in may be for, comma-separated: the page's Web
-   client and StageRig's Desktop client (step 7).
+4. The secrets. `SESSION_SECRET` signs the session tokens: any long random
+   string (`openssl rand -base64 48`). `GOOGLE_CLIENT_IDS` is the OAuth
+   client ids a sign-in may be for, comma-separated: the page's Web client
+   and StageRig's Desktop client (step 7). `GOOGLE_DESKTOP_CLIENT_ID` and
+   `GOOGLE_DESKTOP_CLIENT_SECRET` are the Desktop client and the secret
+   Google issues with it: StageRig sends its sign-in code to the Worker and
+   the Worker trades it for the tokens, so the secret lives here alone and
+   never in StageRig or its repository.
 
    ```sh
    wrangler secret put SESSION_SECRET
    wrangler secret put GOOGLE_CLIENT_IDS
+   wrangler secret put GOOGLE_DESKTOP_CLIENT_ID
+   wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET
    ```
 
    Do not set `DEV_FAKE_GOOGLE` live: without it the Worker only takes
@@ -110,10 +116,12 @@ time, or for a clean account.
      `GOOGLE_CLIENT_IDS`.
    - A **Desktop app** client for StageRig, which signs in through the
      system browser and a loopback page. Its client id goes into
-     `GOOGLE_CLIENT_IDS` too, and into StageRig's build.
+     `GOOGLE_CLIENT_IDS` too, into `GOOGLE_DESKTOP_CLIENT_ID`, and into
+     StageRig's `Source/Library.cpp` (`kOAuthClientId`); its client secret
+     into `GOOGLE_DESKTOP_CLIENT_SECRET` and nowhere else.
 
-   Neither client id is a secret; the Desktop client's "secret" is not one
-   either, by Google's own account, and StageRig does not need it.
+   Neither client id is a secret. Google says the Desktop client's secret is
+   not really one either, but it is kept to the Worker all the same.
 
 8. The first admin. Sign in on the page once with the account that should
    keep the library, then find its uid and add it:

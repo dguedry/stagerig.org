@@ -275,10 +275,30 @@ async function report (request, env, id) {
 
 // ---- Sessions and admins --------------------------------------------------------
 
+/** StageRig signs in through the system browser and gets an authorization code
+    back on a loopback page; it cannot trade that code for tokens itself, since
+    Google's desktop clients need the client secret for that, and the secret
+    stays here (GOOGLE_DESKTOP_CLIENT_SECRET). So StageRig sends the code and its
+    PKCE verifier, and this does the exchange and returns the ID token. */
+async function idTokenFromCode (env, body) {
+  const { googleCode, codeVerifier, redirectUri } = body;
+  if ([googleCode, codeVerifier, redirectUri].some ((x) => typeof x !== 'string' || !x)) throw new Fail (400, 'The Google sign-in is incomplete');
+  if (!/^http:\/\/127\.0\.0\.1:\d+\/?$/.test (redirectUri)) throw new Fail (400, 'The sign-in did not come from StageRig');
+  if (!env.GOOGLE_DESKTOP_CLIENT_ID || !env.GOOGLE_DESKTOP_CLIENT_SECRET) throw new Fail (400, 'Signing in from StageRig is not set up on this library');
+  const form = new URLSearchParams ({ code: googleCode, code_verifier: codeVerifier, redirect_uri: redirectUri, grant_type: 'authorization_code',
+                                      client_id: env.GOOGLE_DESKTOP_CLIENT_ID, client_secret: env.GOOGLE_DESKTOP_CLIENT_SECRET });
+  const r = await fetch ('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form });
+  const data = await r.json().catch (() => ({}));
+  if (!r.ok || typeof data.id_token !== 'string') throw new Fail (401, 'Google would not finish the sign-in' + (data.error ? ` (${data.error})` : '') + ': try again');
+  return data.id_token;
+}
+
 async function makeSessionCall (request, env) {
   const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
-  if (typeof body.googleIdToken !== 'string' || !body.googleIdToken) throw new Fail (400, 'The Google sign-in is missing');
-  const who = await verifyGoogle (env, body.googleIdToken);
+  let idToken = body.googleIdToken;
+  if (body.googleCode !== undefined) idToken = await idTokenFromCode (env, body);
+  else if (typeof idToken !== 'string' || !idToken) throw new Fail (400, 'The Google sign-in is missing');
+  const who = await verifyGoogle (env, idToken);
   const token = await makeSession (env, who.sub, who.name);
   return json ({ token, uid: who.sub, name: who.name, admin: await isAdmin (env, who.sub), banned: await isBanned (env, who.sub) });
 }

@@ -42,6 +42,14 @@ button) and trades it for a library session:
 `POST /v1/session` `{ "googleIdToken": "..." }` →
 `{ "token", "uid", "name", "admin", "banned" }`
 
+StageRig cannot get an ID token on its own: Google's desktop clients need
+the client secret to trade the sign-in code for tokens, and that secret is
+kept out of StageRig and its repository. So StageRig sends the code instead
+and the Worker, which holds the secret, does the exchange:
+
+`POST /v1/session` `{ "googleCode": "...", "codeVerifier": "<PKCE verifier>", "redirectUri": "http://127.0.0.1:<port>" }`
+→ the same answer. The redirect must be a loopback address.
+
 `token` lasts 90 days and goes in `Authorization: Bearer <token>` on every
 call that needs a sign-in. `uid` is Google's stable subject for the account.
 `name` is the first name and an initial, all the library ever shows.
