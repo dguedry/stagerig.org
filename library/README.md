@@ -60,8 +60,8 @@ try again. `wrangler dev` keys its local database on `database_id` in
 ## Going live
 
 The account already has the database and the bucket made and the Worker
-deployed at `<the Worker's address>`; the steps are here for the next time,
-or for a clean account.
+deployed at `https://library.stagerig.org`; the steps are here for the next
+time, or for a clean account.
 
 1. Sign in: `wrangler login`.
 
@@ -88,20 +88,15 @@ or for a clean account.
    Do not set `DEV_FAKE_GOOGLE` live: without it the Worker only takes
    real Google tokens.
 
-5. Deploy: `wrangler deploy`. It answers at `<the Worker's address>`
-   (its `workers.dev` name) at once.
+5. Deploy: `wrangler deploy`. `wrangler.toml` names the custom domain
+   `library.stagerig.org` (`routes = [...]`), which the page and StageRig
+   use; the deploy claims it and Cloudflare makes the DNS record itself,
+   since the zone is on the account (no A record to point anywhere; one
+   made by hand would be in the way). It answers at once:
+   `curl https://library.stagerig.org/v1/sounds` gives `{"sounds":[]}`.
 
-6. The custom domain `library.stagerig.org`, which the page and StageRig
-   use. Either add to `wrangler.toml`
-
-   ```toml
-   routes = [{ pattern = "library.stagerig.org", custom_domain = true }]
-   ```
-
-   and deploy again (Cloudflare makes the DNS record when the zone is on
-   the account), or in the dashboard: the Worker > Settings > Domains &
-   Routes > Add > Custom domain. Check with
-   `curl https://library.stagerig.org/v1/sounds`.
+6. (The account has no `workers.dev` subdomain, on purpose: the custom
+   domain is the only address.)
 
 7. The Google OAuth clients, in the Google Cloud console under APIs &
    Services > Credentials (one project, with the OAuth consent screen set

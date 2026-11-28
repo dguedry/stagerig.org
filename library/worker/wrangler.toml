@@ -6,6 +6,9 @@ name = "stagerig-library"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 
+# Its address. Cloudflare makes the DNS record for this name itself on deploy.
+routes = [{ pattern = "library.stagerig.org", custom_domain = true }]
+
 # Where the page lives. Development adds localhost on its own.
 [vars]
 ALLOWED_ORIGINS = "https://stagerig.org,https://www.stagerig.org"
