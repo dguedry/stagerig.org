@@ -201,7 +201,8 @@ function card(s) {
 
   const needs = plugins.length
     ? el('p', { class: 'needs' }, el('span', { class: 'label', text: 'Plays through' }),
-        ...plugins.map((p) => el('span', { class: 'one', text: p.name, title: [p.format, p.maker].filter(Boolean).join(', ') })))
+        ...plugins.map((p) => el('span', { class: 'one', text: p.bridged ? `${p.name} (Windows)` : p.name,
+                                           title: [p.format, p.maker, p.bridged && 'a Windows plugin: on Linux, through VST Environment (vstenv)'].filter(Boolean).join(', ') })))
     : el('p', { class: 'needs' }, el('span', { class: 'label', text: 'Plays through' }),
         el('span', { class: 'one', text: 'nothing to install: StageRig’s own instruments' }));
 
@@ -417,6 +418,26 @@ async function dismiss(r) {
 // Stand-ins (`orElse`) are left out: they are what to use when the real one
 // is missing, not what the sound needs. Each `plugin` is JUCE's <PLUGIN .../>
 // element as a string.
+// The plugins' paths in a sound are the sharer's computer's (and name them):
+// the file's name goes instead, and StageRig finds the plugin by its name.
+function stripPaths(program) {
+  const strip = (entry) => {
+    if (!entry || typeof entry.plugin !== 'string' || !entry.plugin.includes('<PLUGIN')) return entry;
+    const xml = new DOMParser().parseFromString(entry.plugin, 'application/xml');
+    const node = xml.querySelector('PLUGIN');
+    if (!node || xml.querySelector('parsererror')) return entry;
+    const id = node.getAttribute('file') || '';
+    if (!id.startsWith('/')) return entry;
+    node.setAttribute('file', id.split('/').pop());
+    return { ...entry, plugin: new XMLSerializer().serializeToString(node) };
+  };
+  const chain = (effects) => Array.isArray(effects) ? effects.map(strip) : effects;
+  const out = { ...program };
+  if (Array.isArray(out.slots)) out.slots = out.slots.map((s) => ({ ...strip(s), effects: chain(s && s.effects) }));
+  if (Array.isArray(out.effects)) out.effects = chain(out.effects);
+  return out;
+}
+
 function pluginsIn(program) {
   const out = [];
   const seen = new Set();
@@ -432,10 +453,13 @@ function pluginsIn(program) {
     };
     if (!p.name) return;
     // Its identifier, so StageRig can tell whether it has it without a scan:
-    // an LV2 URI, a VST3 path; for an SFZ only the file's name, since the
-    // path is the sharer's.
-    let id = (node.getAttribute('file') || '').slice(0, 500);
-    if (p.format === 'SFZ') id = id.split('/').pop();
+    // an LV2 URI, or a file's name (never its path, which is the sharer's and
+    // names them). A path through yabridge means a Windows plugin, so the
+    // library can point a player without it at VST Environment.
+    const raw = node.getAttribute('file') || '';
+    let id = raw.slice(0, 500);
+    if (/\/yabridge\//i.test(raw)) p.bridged = true;
+    if (id.startsWith('/')) id = id.split('/').pop();
     if (id) p.id = id;
     const key = `${p.name}\u0000${p.format}\u0000${p.maker}`;
     if (seen.has(key)) return;
@@ -562,7 +586,7 @@ async function submitShare(ev) {
       // ones back so the file and the listing agree.
       const sound = { ...shareFile.sound, name, kind };
       if (about) sound.about = about; else delete sound.about;
-      if (sound.program && typeof sound.program === 'object') sound.program = { ...sound.program, name };
+      if (sound.program && typeof sound.program === 'object') sound.program = stripPaths({ ...sound.program, name });
       const file = JSON.stringify(sound);
       if (new Blob([file]).size >= MAX_FILE) return formError('That file is over 1 MB.');
 

@@ -72,6 +72,7 @@ function pluginsOf (v) {
                   format: str (p.format, 40, "a plugin's format"), maker: str (p.maker, 120, "a plugin's maker") };
     const id = str (p.id, 500, "a plugin's id");
     if (id) out.id = id;
+    if (p.bridged === true) out.bridged = true;     // a Windows plugin, through yabridge (vstenv) on the sharer's computer
     return out;
   });
 }

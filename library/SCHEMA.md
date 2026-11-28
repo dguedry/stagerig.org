@@ -17,7 +17,7 @@ In development it is `http://127.0.0.1:8787/v1` (`wrangler dev` in `worker/`).
 | `name` | string, 1-60 | as the menu lists it |
 | `kind` | string | one of StageRig's twelve kinds (SfzSynth::categories), in this order: Pianos & Keys, Organs, Guitars, Bass, Strings, Woodwinds, Brass, Mallets & Bells, Drums & Percussion, Synths, Voices, Other |
 | `about` | string, 0-300 | a sentence |
-| `plugins` | array of {`name`, `format`, `maker`, `id`?} | every plugin the sound plays through (instruments and effects, stand-ins left out). `id` is the plugin's file or identifier as StageRig knows it (an LV2 URI, a VST3 path, an SFZ file's name), so StageRig can tell whether it has it without a scan; optional |
+| `plugins` | array of {`name`, `format`, `maker`, `id`?, `bridged`?} | every plugin the sound plays through (instruments and effects, stand-ins left out). `id` is the plugin's file or identifier as StageRig knows it (an LV2 URI, a VST3 bundle's name, an SFZ file's name; never a path, which would be the sharer's), so StageRig can tell whether it has it without a scan; optional. `bridged` is true for a Windows plugin, run through yabridge (vstenv) on the sharer's computer, so a player without it can be pointed at VST Environment |
 | `size` | int | the file's bytes |
 | `uploaderName` | string | the sharer's first name and an initial |
 | `licence` | string | always `CC0-1.0` |
