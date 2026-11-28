@@ -1,0 +1,363 @@
+// The community library: a Cloudflare Worker over D1 (the index) and R2 (the
+// files). ../SCHEMA.md is the contract; StageRig's Library.cpp and the page's
+// library.js both follow it. Plain JavaScript, no framework: the whole API is
+// the `routes` table below.
+
+const KINDS = ['Pianos & Keys', 'Organs', 'Guitars', 'Bass', 'Strings', 'Woodwinds',
+               'Brass', 'Mallets & Bells', 'Drums & Percussion', 'Synths', 'Voices', 'Other'];
+const MAX_FILE = 1024 * 1024;        // a sound is a few KB; a megabyte is a plugin state gone wrong
+const SHARES_A_DAY = 30;
+const SESSION_DAYS = 90;
+
+// ---- Answers -------------------------------------------------------------------
+
+class Fail extends Error { constructor (status, message) { super (message); this.status = status; } }
+
+function json (body, status = 200, extra = {}) {
+  return new Response (JSON.stringify (body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...extra } });
+}
+
+function corsHeaders (request, env) {
+  const origin = request.headers.get ('Origin') || '';
+  const allowed = (env.ALLOWED_ORIGINS || '').split (',').map ((s) => s.trim()).filter (Boolean);
+  const dev = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test (origin);
+  const ok = allowed.includes (origin) || dev;
+  return ok ? { 'Access-Control-Allow-Origin': origin,
+                'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+                'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+                'Access-Control-Max-Age': '86400', 'Vary': 'Origin' } : {};
+}
+
+// ---- Small things ---------------------------------------------------------------
+
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+function randomId (n = 20) {
+  const bytes = crypto.getRandomValues (new Uint8Array (n));
+  return Array.from (bytes, (b) => ALPHABET[b % ALPHABET.length]).join ('');
+}
+
+const b64url = {
+  encode: (bytes) => btoa (String.fromCharCode (...bytes)).replace (/\+/g, '-').replace (/\//g, '_').replace (/=+$/, ''),
+  decode: (s) => Uint8Array.from (atob (s.replace (/-/g, '+').replace (/_/g, '/').padEnd (s.length + (4 - s.length % 4) % 4, '=')), (c) => c.charCodeAt (0)),
+};
+const utf8 = new TextEncoder();
+const text = (bytes) => new TextDecoder().decode (bytes);
+
+function now() { return new Date().toISOString(); }
+
+/** First name and an initial: enough to say who shared a sound, no more. */
+function shortName (full, email) {
+  let name = (full || '').trim();
+  if (!name && email) name = email.split ('@')[0];
+  const parts = name.split (/\s+/).filter (Boolean);
+  if (parts.length > 1) return parts[0] + ' ' + parts[parts.length - 1][0] + '.';
+  return parts[0] || 'A player';
+}
+
+function str (v, max, what, { required = false } = {}) {
+  if (v === undefined || v === null) { if (required) throw new Fail (400, `${what} is missing`); return ''; }
+  if (typeof v !== 'string') throw new Fail (400, `${what} must be text`);
+  const t = v.trim();
+  if (required && !t) throw new Fail (400, `${what} is missing`);
+  if (t.length > max) throw new Fail (400, `${what} is too long (${max} letters at most)`);
+  return t;
+}
+
+function pluginsOf (v) {
+  if (v === undefined) return [];
+  if (!Array.isArray (v) || v.length > 64) throw new Fail (400, 'plugins must be a list');
+  return v.map ((p) => {
+    if (!p || typeof p !== 'object') throw new Fail (400, 'each plugin must be {name, format, maker}');
+    const out = { name: str (p.name, 120, "a plugin's name", { required: true }),
+                  format: str (p.format, 40, "a plugin's format"), maker: str (p.maker, 120, "a plugin's maker") };
+    const id = str (p.id, 500, "a plugin's id");
+    if (id) out.id = id;
+    return out;
+  });
+}
+
+// ---- Who is asking --------------------------------------------------------------
+
+async function hmac (env, data) {
+  const key = await crypto.subtle.importKey ('raw', utf8.encode (env.SESSION_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array (await crypto.subtle.sign ('HMAC', key, utf8.encode (data)));
+}
+
+async function makeSession (env, uid, name) {
+  const payload = b64url.encode (utf8.encode (JSON.stringify ({ uid, name, exp: Date.now() + SESSION_DAYS * 86400000 })));
+  return payload + '.' + b64url.encode (await hmac (env, payload));
+}
+
+/** The session the request carries, or null. Throws only for a bad token. */
+async function sessionOf (request, env) {
+  const h = request.headers.get ('Authorization') || '';
+  if (!h.startsWith ('Bearer ')) return null;
+  const [payload, sig] = h.slice (7).trim().split ('.');
+  if (!payload || !sig) throw new Fail (401, 'Sign in again');
+  const want = b64url.encode (await hmac (env, payload));
+  if (want.length !== sig.length || !timingSafeEqual (want, sig)) throw new Fail (401, 'Sign in again');
+  const s = JSON.parse (text (b64url.decode (payload)));
+  if (!s.uid || !(s.exp > Date.now())) throw new Fail (401, 'Your sign-in has run out: sign in again');
+  return s;
+}
+
+function timingSafeEqual (a, b) {
+  let diff = 0;
+  for (let i = 0; i < a.length; ++i) diff |= a.charCodeAt (i) ^ b.charCodeAt (i);
+  return diff === 0;
+}
+
+async function needSession (request, env) {
+  const s = await sessionOf (request, env);
+  if (!s) throw new Fail (401, 'Sign in first');
+  return s;
+}
+
+async function isAdmin (env, uid)  { return !!(await env.DB.prepare ('SELECT 1 FROM admins WHERE uid = ?').bind (uid).first()); }
+async function isBanned (env, uid) { return !!(await env.DB.prepare ('SELECT 1 FROM banned WHERE uid = ?').bind (uid).first()); }
+
+async function needAdmin (request, env) {
+  const s = await needSession (request, env);
+  if (!(await isAdmin (env, s.uid))) throw new Fail (403, 'Only the library\'s keepers can do that');
+  return s;
+}
+
+// ---- Google's word for who it is ------------------------------------------------
+
+let googleKeys = { keys: null, until: 0 };
+
+/** Verifies a Google ID token: Google's signature, for one of our client ids,
+    not expired. Returns { sub, name }. In development (DEV_FAKE_GOOGLE) the
+    token may be plain JSON instead, so tests sign in without Google. */
+async function verifyGoogle (env, token) {
+  if (env.DEV_FAKE_GOOGLE === '1' && token.trim().startsWith ('{')) {
+    const t = JSON.parse (token);
+    if (!t.sub) throw new Fail (400, 'The test token needs a sub');
+    return { sub: String (t.sub), name: shortName (t.name, t.email) };
+  }
+  const parts = token.split ('.');
+  if (parts.length !== 3) throw new Fail (400, 'That is not a Google sign-in');
+  let header, claims;
+  try { header = JSON.parse (text (b64url.decode (parts[0]))); claims = JSON.parse (text (b64url.decode (parts[1]))); }
+  catch { throw new Fail (400, 'That is not a Google sign-in'); }
+  if (header.alg !== 'RS256') throw new Fail (400, 'That is not a Google sign-in');
+  if (Date.now() > googleKeys.until || !googleKeys.keys) {
+    const r = await fetch ('https://www.googleapis.com/oauth2/v3/certs');
+    if (!r.ok) throw new Fail (502, 'Could not reach Google to check the sign-in');
+    const maxAge = /max-age=(\d+)/.exec (r.headers.get ('Cache-Control') || '');
+    googleKeys = { keys: (await r.json()).keys, until: Date.now() + (maxAge ? Number (maxAge[1]) : 3600) * 1000 };
+  }
+  const jwk = googleKeys.keys.find ((k) => k.kid === header.kid);
+  if (!jwk) throw new Fail (401, 'Google did not sign this (try signing in again)');
+  const key = await crypto.subtle.importKey ('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  const ok = await crypto.subtle.verify ('RSASSA-PKCS1-v1_5', key, b64url.decode (parts[2]), utf8.encode (parts[0] + '.' + parts[1]));
+  if (!ok) throw new Fail (401, 'Google did not sign this');
+  const audiences = (env.GOOGLE_CLIENT_IDS || '').split (',').map ((s) => s.trim()).filter (Boolean);
+  if (!['accounts.google.com', 'https://accounts.google.com'].includes (claims.iss)) throw new Fail (401, 'Not a Google sign-in');
+  if (!audiences.includes (claims.aud)) throw new Fail (401, 'That sign-in was not meant for the library');
+  if (!(claims.exp * 1000 > Date.now())) throw new Fail (401, 'That sign-in has expired: sign in again');
+  if (!claims.sub) throw new Fail (401, 'Not a Google sign-in');
+  return { sub: claims.sub, name: shortName (claims.name, claims.email) };
+}
+
+// ---- Sounds ---------------------------------------------------------------------
+
+function soundOut (row, { admin = false, session = null, starred = new Set(), } = {}) {
+  const s = { id: row.id, name: row.name, kind: row.kind, about: row.about, plugins: JSON.parse (row.plugins || '[]'),
+              size: row.size, uploaderName: row.uploader_name, licence: row.licence, stagerigVersion: row.stagerig_version,
+              createdAt: row.created_at, downloads: row.downloads, stars: row.stars };
+  if (admin) { s.hidden = !!row.hidden; s.uploaderUid = row.uploader_uid; }   // to ban a sharer from their sound
+  if (session) { s.starred = starred.has (row.id); s.mine = row.uploader_uid === session.uid; }
+  return s;
+}
+
+async function listSounds (request, env) {
+  const session = await sessionOf (request, env);
+  const admin = session ? await isAdmin (env, session.uid) : false;
+  const rows = (await env.DB.prepare (admin ? 'SELECT * FROM sounds ORDER BY created_at DESC LIMIT 1000'
+                                            : 'SELECT * FROM sounds WHERE hidden = 0 ORDER BY created_at DESC LIMIT 1000').all()).results;
+  let starred = new Set();
+  if (session)
+    starred = new Set ((await env.DB.prepare ('SELECT sound_id FROM stars WHERE uid = ?').bind (session.uid).all()).results.map ((r) => r.sound_id));
+  return json ({ sounds: rows.map ((r) => soundOut (r, { admin, session, starred })) });
+}
+
+async function getFile (request, env, id) {
+  const row = await env.DB.prepare ('SELECT name, hidden FROM sounds WHERE id = ?').bind (id).first();
+  if (!row || row.hidden) throw new Fail (404, 'There is no such sound');
+  const obj = await env.FILES.get (`sounds/${id}.stagerig-sound`);
+  if (!obj) throw new Fail (404, 'The sound\'s file is missing');
+  await env.DB.prepare ('UPDATE sounds SET downloads = downloads + 1 WHERE id = ?').bind (id).run();
+  const filename = row.name.replace (/[^\w .,'&()+-]/g, '_').slice (0, 80) + '.stagerig-sound';
+  return new Response (obj.body, { headers: { 'Content-Type': 'application/json; charset=utf-8',
+                                               'Content-Disposition': `attachment; filename="${filename}"`,
+                                               'Cache-Control': 'no-store' } });
+}
+
+async function shareSound (request, env) {
+  const session = await needSession (request, env);
+  if (await isBanned (env, session.uid)) throw new Fail (403, 'This account cannot share');
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const name = str (body.name, 60, 'The name', { required: true });
+  const kind = str (body.kind, 40, 'The kind', { required: true });
+  if (!KINDS.includes (kind)) throw new Fail (400, 'The kind must be one of StageRig\'s kinds of sound');
+  const about = str (body.about, 300, 'The sentence about it');
+  const plugins = pluginsOf (body.plugins);
+  const version = str (body.stagerigVersion, 40, 'The StageRig version');
+  if (typeof body.file !== 'string' || !body.file) throw new Fail (400, 'The sound file is missing');
+  const bytes = utf8.encode (body.file);
+  if (bytes.length > MAX_FILE) throw new Fail (413, 'This sound is too big to share (over 1 MB)');
+  let parsed;
+  try { parsed = JSON.parse (body.file); } catch { throw new Fail (400, 'The sound file is not a StageRig sound'); }
+  if (!parsed || parsed.stagerigSound !== 1 || !parsed.program) throw new Fail (400, 'The sound file is not a StageRig sound');
+
+  const since = new Date (Date.now() - 86400000).toISOString();
+  const today = await env.DB.prepare ('SELECT COUNT(*) AS n FROM sounds WHERE uploader_uid = ? AND created_at > ?').bind (session.uid, since).first();
+  if (today.n >= SHARES_A_DAY) throw new Fail (429, `That is ${SHARES_A_DAY} sounds in a day: share the rest tomorrow`);
+
+  const id = randomId();
+  await env.FILES.put (`sounds/${id}.stagerig-sound`, bytes, { httpMetadata: { contentType: 'application/json' } });
+  await env.DB.prepare ('INSERT INTO sounds (id, name, kind, about, plugins, size, uploader_uid, uploader_name, stagerig_version, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+    .bind (id, name, kind, about, JSON.stringify (plugins), bytes.length, session.uid, session.name, version, now()).run();
+  return json ({ id }, 201);
+}
+
+async function editSound (request, env, id) {
+  const session = await needSession (request, env);
+  const row = await env.DB.prepare ('SELECT uploader_uid FROM sounds WHERE id = ?').bind (id).first();
+  if (!row) throw new Fail (404, 'There is no such sound');
+  const admin = await isAdmin (env, session.uid);
+  const owner = row.uploader_uid === session.uid;
+  if (!owner && !admin) throw new Fail (403, 'Only whoever shared it can change it');
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const sets = [], args = [];
+  if (body.name !== undefined) { sets.push ('name = ?'); args.push (str (body.name, 60, 'The name', { required: true })); }
+  if (body.kind !== undefined) { const k = str (body.kind, 40, 'The kind', { required: true }); if (!KINDS.includes (k)) throw new Fail (400, 'The kind must be one of StageRig\'s kinds of sound'); sets.push ('kind = ?'); args.push (k); }
+  if (body.about !== undefined) { sets.push ('about = ?'); args.push (str (body.about, 300, 'The sentence about it')); }
+  if (body.hidden !== undefined) { if (!admin) throw new Fail (403, 'Only the library\'s keepers can hide a sound'); sets.push ('hidden = ?'); args.push (body.hidden ? 1 : 0); }
+  if (!sets.length) throw new Fail (400, 'Nothing to change');
+  await env.DB.prepare (`UPDATE sounds SET ${sets.join (', ')} WHERE id = ?`).bind (...args, id).run();
+  return json ({ ok: true });
+}
+
+async function deleteSound (request, env, id) {
+  const session = await needSession (request, env);
+  const row = await env.DB.prepare ('SELECT uploader_uid FROM sounds WHERE id = ?').bind (id).first();
+  if (!row) throw new Fail (404, 'There is no such sound');
+  if (row.uploader_uid !== session.uid && !(await isAdmin (env, session.uid))) throw new Fail (403, 'Only whoever shared it can remove it');
+  await env.FILES.delete (`sounds/${id}.stagerig-sound`);
+  await env.DB.batch ([ env.DB.prepare ('DELETE FROM sounds WHERE id = ?').bind (id),
+                        env.DB.prepare ('DELETE FROM stars WHERE sound_id = ?').bind (id),
+                        env.DB.prepare ('DELETE FROM reports WHERE sound_id = ?').bind (id) ]);
+  return json ({ ok: true });
+}
+
+async function star (request, env, id, on) {
+  const session = await needSession (request, env);
+  const row = await env.DB.prepare ('SELECT id FROM sounds WHERE id = ? AND hidden = 0').bind (id).first();
+  if (!row) throw new Fail (404, 'There is no such sound');
+  if (on) await env.DB.prepare ('INSERT OR IGNORE INTO stars (uid, sound_id, created_at) VALUES (?,?,?)').bind (session.uid, id, now()).run();
+  else await env.DB.prepare ('DELETE FROM stars WHERE uid = ? AND sound_id = ?').bind (session.uid, id).run();
+  await env.DB.prepare ('UPDATE sounds SET stars = (SELECT COUNT(*) FROM stars WHERE sound_id = ?) WHERE id = ?').bind (id, id).run();
+  const n = await env.DB.prepare ('SELECT stars FROM sounds WHERE id = ?').bind (id).first();
+  return json ({ stars: n.stars, starred: on });
+}
+
+async function report (request, env, id) {
+  const session = await needSession (request, env);
+  const row = await env.DB.prepare ('SELECT id FROM sounds WHERE id = ?').bind (id).first();
+  if (!row) throw new Fail (404, 'There is no such sound');
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const reason = str (body.reason, 300, 'The reason', { required: true });
+  await env.DB.prepare ('INSERT INTO reports (id, sound_id, uid, reason, created_at) VALUES (?,?,?,?,?)').bind (randomId(), id, session.uid, reason, now()).run();
+  return json ({ ok: true }, 201);
+}
+
+// ---- Sessions and admins --------------------------------------------------------
+
+async function makeSessionCall (request, env) {
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  if (typeof body.googleIdToken !== 'string' || !body.googleIdToken) throw new Fail (400, 'The Google sign-in is missing');
+  const who = await verifyGoogle (env, body.googleIdToken);
+  const token = await makeSession (env, who.sub, who.name);
+  return json ({ token, uid: who.sub, name: who.name, admin: await isAdmin (env, who.sub), banned: await isBanned (env, who.sub) });
+}
+
+async function me (request, env) {
+  const s = await needSession (request, env);
+  return json ({ uid: s.uid, name: s.name, admin: await isAdmin (env, s.uid), banned: await isBanned (env, s.uid) });
+}
+
+async function adminReports (request, env) {
+  await needAdmin (request, env);
+  const rows = (await env.DB.prepare ('SELECT r.id, r.sound_id, s.name AS sound_name, r.uid, r.reason, r.created_at FROM reports r LEFT JOIN sounds s ON s.id = r.sound_id ORDER BY r.created_at DESC LIMIT 500').all()).results;
+  return json ({ reports: rows.map ((r) => ({ id: r.id, soundId: r.sound_id, soundName: r.sound_name || '(removed)', uid: r.uid, reason: r.reason, createdAt: r.created_at })) });
+}
+
+async function adminDismiss (request, env, id) {
+  await needAdmin (request, env);
+  await env.DB.prepare ('DELETE FROM reports WHERE id = ?').bind (id).run();
+  return json ({ ok: true });
+}
+
+async function adminBanned (request, env) {
+  await needAdmin (request, env);
+  const rows = (await env.DB.prepare ('SELECT uid, reason, created_at FROM banned ORDER BY created_at DESC').all()).results;
+  return json ({ banned: rows.map ((r) => ({ uid: r.uid, reason: r.reason, createdAt: r.created_at })) });
+}
+
+async function adminBan (request, env, uid, on) {
+  const s = await needAdmin (request, env);
+  if (on) {
+    if (uid === s.uid) throw new Fail (400, 'You cannot ban yourself');
+    const body = await request.json().catch (() => ({}));
+    await env.DB.prepare ('INSERT OR REPLACE INTO banned (uid, reason, created_at) VALUES (?,?,?)').bind (uid, str (body.reason, 300, 'The reason'), now()).run();
+  }
+  else await env.DB.prepare ('DELETE FROM banned WHERE uid = ?').bind (uid).run();
+  return json ({ ok: true });
+}
+
+// ---- The routes -----------------------------------------------------------------
+
+const routes = [
+  ['GET',    /^\/v1\/sounds$/,                       (q, e) => listSounds (q, e)],
+  ['POST',   /^\/v1\/sounds$/,                       (q, e) => shareSound (q, e)],
+  ['GET',    /^\/v1\/sounds\/([A-Za-z0-9]+)\/file$/, (q, e, m) => getFile (q, e, m[1])],
+  ['PATCH',  /^\/v1\/sounds\/([A-Za-z0-9]+)$/,       (q, e, m) => editSound (q, e, m[1])],
+  ['DELETE', /^\/v1\/sounds\/([A-Za-z0-9]+)$/,       (q, e, m) => deleteSound (q, e, m[1])],
+  ['PUT',    /^\/v1\/sounds\/([A-Za-z0-9]+)\/star$/, (q, e, m) => star (q, e, m[1], true)],
+  ['DELETE', /^\/v1\/sounds\/([A-Za-z0-9]+)\/star$/, (q, e, m) => star (q, e, m[1], false)],
+  ['POST',   /^\/v1\/sounds\/([A-Za-z0-9]+)\/report$/, (q, e, m) => report (q, e, m[1])],
+  ['POST',   /^\/v1\/session$/,                      (q, e) => makeSessionCall (q, e)],
+  ['GET',    /^\/v1\/me$/,                           (q, e) => me (q, e)],
+  ['GET',    /^\/v1\/admin\/reports$/,               (q, e) => adminReports (q, e)],
+  ['DELETE', /^\/v1\/admin\/reports\/([A-Za-z0-9]+)$/, (q, e, m) => adminDismiss (q, e, m[1])],
+  ['GET',    /^\/v1\/admin\/banned$/,                (q, e) => adminBanned (q, e)],
+  ['PUT',    /^\/v1\/admin\/banned\/([^/]+)$/,       (q, e, m) => adminBan (q, e, decodeURIComponent (m[1]), true)],
+  ['DELETE', /^\/v1\/admin\/banned\/([^/]+)$/,       (q, e, m) => adminBan (q, e, decodeURIComponent (m[1]), false)],
+];
+
+export default {
+  async fetch (request, env) {
+    const cors = corsHeaders (request, env);
+    if (request.method === 'OPTIONS') return new Response (null, { status: 204, headers: cors });
+    const path = new URL (request.url).pathname.replace (/\/+$/, '');
+    try {
+      if (!env.SESSION_SECRET) throw new Fail (500, 'The library is not set up (no SESSION_SECRET)');
+      for (const [method, re, handler] of routes) {
+        const m = re.exec (path);
+        if (m && method === request.method) {
+          const r = await handler (request, env, m);
+          for (const [k, v] of Object.entries (cors)) r.headers.set (k, v);
+          return r;
+        }
+      }
+      throw new Fail (404, 'There is no such call');
+    }
+    catch (e) {
+      const status = e instanceof Fail ? e.status : 500;
+      if (status === 500) console.error (e);
+      return json ({ error: e instanceof Fail ? e.message : 'Something went wrong in the library' }, status, cors);
+    }
+  },
+};

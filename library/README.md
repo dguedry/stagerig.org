@@ -1,97 +1,151 @@
 # The community library's backend
 
-Firebase holds the library: Firestore for the index, Storage for the sound
-files, Google sign-in for sharing. The data model is [SCHEMA.md](SCHEMA.md);
-the public page is [../library.html](../library.html) with its
-[library.js](../library.js). This folder is the rules that keep the data
-honest, and their tests.
+A Cloudflare Worker is the library: D1 holds the index of sounds, R2 the
+sound files, a Google sign-in says who is sharing. StageRig (its
+`Source/Library.cpp`) and the public page ([../library.html](../library.html)
+with [../library.js](../library.js)) both talk to the Worker over one small
+API and to nothing else.
 
 | | |
 |---|---|
-| `firestore.rules` | Who may read and write which document, and what a sound must look like |
-| `storage.rules` | Who may upload a sound file (signed in, not banned, under 1 MB, JSON) |
-| `firestore.indexes.json` | Empty: the page filters on one field and sorts on the client, so no composite index is needed |
-| `firebase.json`, `.firebaserc` | The emulator's ports, and the project (the demo one; see below) |
-| `test-rules.mjs` | Every rule, checked against the emulator |
-| `seed.mjs` | A few sounds for trying the page locally |
+| [`SCHEMA.md`](SCHEMA.md) | The contract: what a sound is, every call, the errors, how signing in works |
+| `worker/src/index.js` | The Worker: the whole API, one file |
+| `worker/migrations/` | The D1 tables (`0001_tables.sql`) |
+| `worker/wrangler.toml` | Its name, the D1 and R2 bindings, the allowed origins |
+| `worker/test.mjs` | The API end to end, against a running Worker |
+| `worker/seed.mjs` | A few sounds, a star, a report and a ban, for trying the page |
+| `../library.html`, `../library.js`, `../library.css` | The page: browse and download for anyone; share, star and report with a sign-in; an admin panel |
 
-## Try it locally
+The Worker's address is `https://library.stagerig.org/v1`; locally it is
+`http://127.0.0.1:8787/v1`. The page picks the local one when it is opened
+from `localhost` or `127.0.0.1`, or with `?dev` in its address.
 
-Needs node, Java and the Firebase CLI (`npm install -g firebase-tools`).
+## Running it locally
 
-```sh
-cd library
-npm install
-firebase emulators:exec --project demo-stagerig "node test-rules.mjs"     # the rules tests
-```
-
-To use the page against the emulator:
+Needs node and wrangler (`npm install -g wrangler`). No Cloudflare account:
+`wrangler dev` keeps a D1 and an R2 of its own under `worker/.wrangler/`.
 
 ```sh
-firebase emulators:start --project demo-stagerig &      # Auth 9099, Firestore 8080, Storage 9199, UI 4000
-node seed.mjs                                            # or: node seed.mjs ~/.config/StageRig/My\ sounds/*.stagerig-sound
-cd .. && python3 -m http.server 8000
+cd library/worker
+printf 'SESSION_SECRET=dev-only-secret\nDEV_FAKE_GOOGLE=1\nGOOGLE_CLIENT_IDS=\n' > .dev.vars   # not in git
+wrangler d1 migrations apply stagerig-library --local                 # the tables
+wrangler d1 execute stagerig-library --local --command "INSERT OR IGNORE INTO admins VALUES ('admin-1')"
+wrangler dev --port 8787 --ip 127.0.0.1                               # leave it running
 ```
 
-Then open <http://localhost:8000/library.html?emulator>. The page talks to the
-emulator when its address has `?emulator` or its host is `localhost` (add
-`?live` to a localhost address to use the real project instead). The sign-in
-emulator lets you make up any Google account; to be an admin, open the
-Emulator UI at <http://localhost:4000>, find your uid under Authentication and
-add an empty document `admins/{uid}` in Firestore.
+`DEV_FAKE_GOOGLE=1` lets a sign-in be plain JSON, `{"sub":"alice-1","name":"Alice Brown"}`,
+in place of a Google ID token, so nothing here needs Google. `admin-1` is
+the test admin that the test, the seed and the page's dev sign-in use.
 
-If something else already listens on port 8080, pass the Firestore emulator's
-port in the address instead, `library.html?emulator=8081`, and run the
-emulator with a copy of `firebase.json` that says that port (the test and the
-seed script follow the `FIRESTORE_EMULATOR_HOST` that `emulators:exec` sets,
-so they need nothing more). `demo-` projects need no Firebase account.
+In another terminal:
+
+```sh
+cd library/worker
+node test.mjs                                   # every call, 50 checks; admin ones need admin-1 above
+node seed.mjs                                   # or: node seed.mjs ~/.config/StageRig/My\ sounds/*.stagerig-sound
+cd ../.. && python3 -m http.server 8000
+```
+
+Then open <http://localhost:8000/library.html?dev>. In dev mode the page
+shows **Sign in as test player** instead of Google's button: type a uid
+(`alice-1` shares the seeded sounds; `admin-1` sees the admin panel) and
+sign in. A local Worker also accepts a page served from any `localhost` or
+`127.0.0.1` port, so the origin needs no setting up.
+
+If the Worker answers every call with "Something went wrong in the library",
+the database behind it has no tables yet: apply the migration (above) and
+try again. `wrangler dev` keys its local database on `database_id` in
+`wrangler.toml`, so changing that id means applying the migration again.
 
 ## Going live
 
-The real Firebase project does not exist yet. When it does:
+The account already has the database and the bucket made and the Worker
+deployed at `<the Worker's address>`; the steps are here for the next time,
+or for a clean account.
 
-1. Make it in the [Firebase console](https://console.firebase.google.com/):
-   Firestore (production mode), Storage, Authentication with the Google
-   provider, and a Web app. Add `stagerig.org` under Authentication >
-   Settings > Authorized domains.
-2. Put its id in `.firebaserc` in place of `demo-stagerig`, or deploy with
-   `--project`:
+1. Sign in: `wrangler login`.
 
-   ```sh
-   cd library
-   firebase login
-   firebase deploy --only firestore:rules,storage --project YOUR_PROJECT_ID
-   ```
-
-   (`firestore:rules` also sends `firestore.indexes.json`; there are none.)
-3. Copy the web app's config into the top of `../library.js` in place of the
-   `YOUR_...` placeholders (apiKey, authDomain, projectId, storageBucket,
-   appId). None of these is a secret.
-4. Let the page fetch files from the bucket, so a download is saved under the
-   sound's name (without this the page falls back to opening the file's
-   address, which still downloads it):
+2. The database and its tables:
 
    ```sh
-   cat > cors.json <<'JSON'
-   [{"origin": ["https://stagerig.org"], "method": ["GET"], "maxAgeSeconds": 3600}]
-   JSON
-   gsutil cors set cors.json gs://YOUR_PROJECT_ID.firebasestorage.app
+   cd library/worker
+   wrangler d1 create stagerig-library          # put the id it prints into wrangler.toml, database_id
+   wrangler d1 migrations apply stagerig-library --remote
    ```
-5. Make yourself an admin: in the console, Firestore, add an empty document
-   `admins/{your uid}` (the uid is under Authentication once you have signed
-   in on the page). Nothing else can.
-6. StageRig itself reads and writes the same project over Firebase's REST
-   APIs; its build needs the same project id and API key.
 
-## What the rules decide
+3. The bucket for the files: `wrangler r2 bucket create stagerig-library`.
 
-`SCHEMA.md` says it in one sentence each. In short: anyone reads the sounds
-that are not hidden; a Google sign-in may share one, with exactly the fields
-listed and `licence` always `CC0-1.0`; the sharer may change its name, kind
-and sentence or remove it; anyone may count one download at a time; admins
-(an `admins/{uid}` document, made only in the console) hide and show sounds,
-read reports and ban and unban; a banned user (`banned/{uid}`) cannot share.
-Two details the one-liners leave out: `about` and `stagerigVersion` may be
-absent on create (the app leaves an empty `about` out of its files), and
-admins may read the `banned` collection, which the admin panel's Unban
-buttons need.
+4. The two secrets. `SESSION_SECRET` signs the session tokens: any long
+   random string (`openssl rand -base64 48`). `GOOGLE_CLIENT_IDS` is the
+   OAuth client ids a sign-in may be for, comma-separated: the page's Web
+   client and StageRig's Desktop client (step 7).
+
+   ```sh
+   wrangler secret put SESSION_SECRET
+   wrangler secret put GOOGLE_CLIENT_IDS
+   ```
+
+   Do not set `DEV_FAKE_GOOGLE` live: without it the Worker only takes
+   real Google tokens.
+
+5. Deploy: `wrangler deploy`. It answers at `<the Worker's address>`
+   (its `workers.dev` name) at once.
+
+6. The custom domain `library.stagerig.org`, which the page and StageRig
+   use. Either add to `wrangler.toml`
+
+   ```toml
+   routes = [{ pattern = "library.stagerig.org", custom_domain = true }]
+   ```
+
+   and deploy again (Cloudflare makes the DNS record when the zone is on
+   the account), or in the dashboard: the Worker > Settings > Domains &
+   Routes > Add > Custom domain. Check with
+   `curl https://library.stagerig.org/v1/sounds`.
+
+7. The Google OAuth clients, in the Google Cloud console under APIs &
+   Services > Credentials (one project, with the OAuth consent screen set
+   up as an external app that asks for nothing but the basic profile):
+
+   - A **Web application** client for the page. Authorised JavaScript
+     origins: `https://stagerig.org` and `https://www.stagerig.org` (and
+     `http://localhost:8000` to try the real button locally). No redirect
+     URI: Google Identity Services hands the page the token directly. Its
+     client id goes into `../library.js` as `GOOGLE_CLIENT_ID`, and into
+     `GOOGLE_CLIENT_IDS`.
+   - A **Desktop app** client for StageRig, which signs in through the
+     system browser and a loopback page. Its client id goes into
+     `GOOGLE_CLIENT_IDS` too, and into StageRig's build.
+
+   Neither client id is a secret; the Desktop client's "secret" is not one
+   either, by Google's own account, and StageRig does not need it.
+
+8. The first admin. Sign in on the page once with the account that should
+   keep the library, then find its uid and add it:
+
+   ```sh
+   # the uid: GET /v1/me with the session token the page keeps
+   # (in the browser's console: JSON.parse(localStorage['stagerig-library-session']).uid)
+   wrangler d1 execute stagerig-library --remote --command "INSERT INTO admins VALUES ('<uid>')"
+   ```
+
+   The next page load shows the admin panel. Admins hide and show sounds,
+   read and dismiss reports, ban and unban; there is no other way in.
+
+9. The page is static: `library.html` and `library.js` go live with the
+   rest of the site. `ALLOWED_ORIGINS` in `wrangler.toml` already names
+   `https://stagerig.org` and `https://www.stagerig.org`; a page served
+   from anywhere else gets no CORS headers and so no answers.
+
+## Looking after it
+
+- `wrangler tail` streams the Worker's log; a 500 prints its stack there.
+- `wrangler d1 execute stagerig-library --remote --command "SELECT id, name, uploader_uid, uploader_name FROM sounds ORDER BY created_at DESC LIMIT 20"`
+  shows who shared what. An admin bans a sharer from their sound's card
+  (**Ban sharer**) or a reporter from the report (**Ban reporter**); the
+  admin panel's **Ban this player** field takes a uid from here instead.
+- A new migration is a new numbered file in `worker/migrations/`, applied
+  with `wrangler d1 migrations apply stagerig-library --remote`.
+- Everything shared is CC0 (`licence` is always `CC0-1.0`), and the Worker
+  keeps no more about a player than Google's stable subject id and a first
+  name with an initial.

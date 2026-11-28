@@ -1,58 +1,25 @@
-// The community library page. The data it reads and writes is library/SCHEMA.md;
-// the rules that check it are library/firestore.rules and library/storage.rules.
+// The community library page. It talks to the library's Worker over the API
+// in library/SCHEMA.md and to nothing else: plain fetch, no framework. The
+// one outside script is Google's sign-in button.
 
-// ---- The Firebase project ---------------------------------------------------
-//
-// From the Firebase console: Project settings > Your apps > Web app > Config.
-// Only these five are needed. None of them is a secret: the rules are what
-// keep the data safe.
+// ---- Where the library is -----------------------------------------------------------
 
-const firebaseConfig = {
-  apiKey: 'YOUR_API_KEY',
-  authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
-  projectId: 'YOUR_PROJECT_ID',
-  storageBucket: 'YOUR_PROJECT_ID.firebasestorage.app',
-  appId: 'YOUR_APP_ID',
-};
+// The Worker's address. Opened from localhost or 127.0.0.1, or with ?dev in
+// the address, the page talks to `wrangler dev` instead (library/README.md).
+const DEV = new URLSearchParams(location.search).has('dev')
+  || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+const API = DEV ? 'http://127.0.0.1:8787/v1' : 'https://library.stagerig.org/v1';
 
-// Open the page as library.html?emulator (or from localhost) and it talks to
-// the local emulators instead (library/README.md). `?emulator=8081` moves the
-// Firestore emulator's port, for when something else sits on 8080.
-const emulatorFirestorePort = new URLSearchParams(location.search).get('emulator');
-const useEmulator = emulatorFirestorePort !== null
-  || ((location.hostname === 'localhost' || location.hostname === '127.0.0.1') && !location.search.includes('live'));
+// The Google OAuth Web client the sign-in button belongs to (library/README.md,
+// "Going live"). Not a secret. While it is still the placeholder the page
+// browses and downloads but does not offer a sign-in.
+const GOOGLE_CLIENT_ID = 'YOUR_WEB_CLIENT_ID';
+const GOOGLE_READY = GOOGLE_CLIENT_ID !== 'YOUR_WEB_CLIENT_ID';
 
-const emulatorConfig = {
-  apiKey: 'demo-no-key',
-  authDomain: 'localhost',
-  projectId: 'demo-stagerig',
-  storageBucket: 'demo-stagerig.appspot.com',
-  appId: '1:0:web:demo',
-};
+// The session, kept in the browser so a player stays signed in between visits.
+const SESSION_KEY = 'stagerig-library-session';
 
-// ---- Firebase ------------------------------------------------------------------
-
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
-import { getAuth, connectAuthEmulator, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
-  from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import { getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, query, where,
-         setDoc, addDoc, updateDoc, deleteDoc, serverTimestamp, increment }
-  from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
-import { getStorage, connectStorageEmulator, ref, uploadBytes, getDownloadURL, deleteObject }
-  from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-storage.js';
-
-const app = initializeApp(useEmulator ? emulatorConfig : firebaseConfig);
-const auth = getAuth(app);
-const db = getFirestore(app);
-const storage = getStorage(app);
-
-if (useEmulator) {
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-  connectFirestoreEmulator(db, '127.0.0.1', Number(emulatorFirestorePort) || 8080);
-  connectStorageEmulator(storage, '127.0.0.1', 9199);
-}
-
-// ---- What a sound is ------------------------------------------------------------
+// ---- What a sound is --------------------------------------------------------------------
 
 // StageRig's twelve kinds, in its order.
 const KINDS = ['Pianos & Keys', 'Organs', 'Guitars', 'Bass', 'Strings', 'Woodwinds',
@@ -60,20 +27,22 @@ const KINDS = ['Pianos & Keys', 'Organs', 'Guitars', 'Bass', 'Strings', 'Woodwin
 
 const MAX_FILE = 1024 * 1024;       // a sound is a few KB; a megabyte is a plugin state gone wrong
 
-// ---- State -----------------------------------------------------------------------
+// ---- State -------------------------------------------------------------------------------
 
 let sounds = [];            // every sound this viewer may see, newest first
-let user = null;            // the signed-in Firebase user, or null
-let isAdmin = false;
-let amBanned = false;
-let banned = new Map();     // uid -> reason, admins only
-let reports = [];           // admins only
+let session = null;         // { token, uid, name, admin, banned } or null
+let banned = [];            // [{ uid, reason, createdAt }], admins only
+let reports = [];           // [{ id, soundId, soundName, uid, reason, createdAt }], admins only
 let kindFilter = 'All';
 let searchText = '';
 let editing = null;         // the sound the share form is changing, or null when sharing a new one
-let shareFile = null;       // { bytes, program } parsed from the chosen file
+let shareFile = null;       // { sound, plugins, text } parsed from the chosen file
+let googleButtonDrawn = false;
 
-// ---- The page ---------------------------------------------------------------------
+const isAdmin = () => !!(session && session.admin);
+const amBanned = () => !!(session && session.banned);
+
+// ---- The page ----------------------------------------------------------------------------
 
 const $ = (id) => document.getElementById(id);
 
@@ -103,21 +72,15 @@ function formatSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function formatDate(ts) {
-  const d = ts && typeof ts.toDate === 'function' ? ts.toDate() : null;
-  return d ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'just now';
+function formatDate(iso) {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime())
+    ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+    : 'just now';
 }
 
 function plural(n, word) {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
-}
-
-// "Alice Beaumont" -> "Alice B."; one word stays as it is.
-function shortName(displayName) {
-  const words = (displayName || '').trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return 'A player';
-  if (words.length === 1) return words[0].slice(0, 80);
-  return `${words[0]} ${words[words.length - 1][0]}.`.slice(0, 80);
 }
 
 // A file name a browser will save: the sound's name with the risky characters out.
@@ -126,63 +89,83 @@ function fileNameFor(sound) {
   return `${clean}.stagerig-sound`;
 }
 
-// What the signed-in user may do, and which error to show when Firebase says no.
-function explain(e, doing) {
-  const code = e && e.code ? String(e.code) : '';
-  if (code.includes('permission-denied') || code.includes('unauthorized')) {
-    if (amBanned) return 'Sharing is turned off for your account.';
-    return `The library did not allow that (${doing}). If you are signed in and it keeps happening, report it on GitHub.`;
+// ---- Talking to the library ----------------------------------------------------------------
+
+// One call. Errors come back as { error: "a sentence for the player" }; that
+// sentence is what gets thrown, so the page can show it as it is.
+async function api(method, path, body) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (session) headers['Authorization'] = `Bearer ${session.token}`;
+  let r;
+  try {
+    r = await fetch(API + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch (_) {
+    throw new Error('Could not reach the library. Check your connection and try again.');
   }
-  if (code.includes('popup-closed') || code.includes('cancelled-popup')) return '';
-  if (code.includes('unavailable') || code.includes('network')) return 'Could not reach the library. Check your connection and try again.';
-  return `Something went wrong while ${doing}: ${e && e.message ? e.message : e}`;
+  let data = null;
+  try { data = await r.json(); } catch (_) { /* no body, or not JSON */ }
+  if (!r.ok) {
+    if (r.status === 401 && session) {
+      // The session has run out, or was signed with an older secret: start over.
+      setSession(null);
+    }
+    throw new Error((data && data.error) || `The library answered ${r.status} and said nothing more.`);
+  }
+  return data;
 }
 
-// ---- Loading ---------------------------------------------------------------------------
-
-// Until the Firebase project exists, the config above is placeholders: say so
-// rather than fail on them (StageRig's window says the same).
-const libraryOpen = useEmulator || firebaseConfig.projectId !== 'YOUR_PROJECT_ID';
-
-async function loadSounds() {
-  if (!libraryOpen) {
-    status('The community library is not open yet. It comes with a later StageRig; for now, StageRig Sounds and Ready sound have what there is.');
-    return;
+function loadSession() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+    return s && typeof s.token === 'string' && s.uid ? s : null;
+  } catch (_) {
+    return null;
   }
+}
+
+function setSession(s) {
+  session = s;
+  try {
+    if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+    else localStorage.removeItem(SESSION_KEY);
+  } catch (_) { /* private windows and blocked storage: the sign-in lasts this visit */ }
+  renderAccount();
+}
+
+// ---- Loading -------------------------------------------------------------------------------
+
+// Fetches the list again. `message` is what to say once it is back (a thank
+// you after a share, for instance); otherwise the status line clears.
+async function loadSounds(message = '') {
   status('Loading the sounds…');
   try {
-    // Admins see everything, hidden sounds included. Everyone else may only
-    // ask for the ones that are not hidden; the rules refuse a wider query.
-    // No orderBy on the server: sorted here, so no index is needed.
-    const q = isAdmin ? collection(db, 'sounds') : query(collection(db, 'sounds'), where('hidden', '==', false));
-    const snap = await getDocs(q);
-    sounds = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    sounds.sort((a, b) => millis(b.createdAt) - millis(a.createdAt));
+    const data = await api('GET', '/sounds');
+    sounds = (data.sounds || []).slice();
+    sounds.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     status('');
   } catch (e) {
     sounds = [];
-    status(explain(e, 'loading the sounds'), true);
+    status(e.message, true);
   }
   render();
-}
-
-function millis(ts) {
-  return ts && typeof ts.toMillis === 'function' ? ts.toMillis() : 0;
+  if (message && !$('status').classList.contains('error')) status(message);
 }
 
 async function loadAdminData() {
+  if (!isAdmin()) return;
   try {
-    const [b, r] = await Promise.all([getDocs(collection(db, 'banned')), getDocs(collection(db, 'reports'))]);
-    banned = new Map(b.docs.map((d) => [d.id, d.data().reason || '']));
-    reports = r.docs.map((d) => ({ id: d.id, ...d.data() }));
-    reports.sort((x, y) => millis(y.createdAt) - millis(x.createdAt));
+    const [r, b] = await Promise.all([api('GET', '/admin/reports'), api('GET', '/admin/banned')]);
+    reports = r.reports || [];
+    banned = b.banned || [];
   } catch (e) {
-    status(explain(e, 'loading the reports'), true);
+    status(e.message, true);
   }
   renderAdmin();
+  render();           // the cards' Ban sharer / Unban sharer follow the banned list
 }
 
-// ---- Rendering --------------------------------------------------------------------------
+// ---- Rendering ------------------------------------------------------------------------------
 
 function renderKinds() {
   const bar = $('kinds');
@@ -214,7 +197,6 @@ function render() {
 }
 
 function card(s) {
-  const mine = user && s.uploaderUid === user.uid;
   const plugins = (s.plugins || []).filter((p) => p && p.name);
 
   const needs = plugins.length
@@ -225,19 +207,25 @@ function card(s) {
 
   const meta = el('p', { class: 'meta' },
     'Shared by ', el('b', { text: s.uploaderName || 'a player' }),
-    ` · ${formatDate(s.createdAt)} · ${formatSize(s.size || 0)} · ${plural(s.downloads || 0, 'download')}`);
+    ` · ${formatDate(s.createdAt)} · ${formatSize(s.size || 0)} · ${plural(s.downloads || 0, 'download')} · ${plural(s.stars || 0, 'star')}`);
+
+  const starButton = el('button', {
+    class: `button quiet small star${s.starred ? ' on' : ''}`, type: 'button',
+    'aria-pressed': String(!!s.starred), title: s.starred ? 'Take your star back' : 'Star this sound',
+    text: `${s.starred ? '★' : '☆'} ${s.starred ? 'Starred' : 'Star'}`,
+    onclick: (ev) => star(s, !s.starred, ev.currentTarget),
+  });
 
   const actions = el('div', { class: 'sound-actions' },
     el('button', { class: 'button primary small', type: 'button', text: 'Download', onclick: (ev) => download(s, ev.currentTarget) }),
+    starButton,
     el('button', { class: 'button quiet small', type: 'button', text: 'Report', onclick: () => report(s) }),
-    mine && el('button', { class: 'button quiet small', type: 'button', text: 'Edit', onclick: () => openShare(s) }),
-    (mine || isAdmin) && el('button', { class: 'button quiet small danger', type: 'button', text: 'Remove', onclick: () => remove(s) }),
-    isAdmin && el('button', { class: 'button quiet small', type: 'button', text: s.hidden ? 'Unhide' : 'Hide', onclick: () => setHidden(s, !s.hidden) }),
-    isAdmin && !mine && el('button', {
-      class: 'button quiet small danger', type: 'button',
-      text: banned.has(s.uploaderUid) ? 'Unban uploader' : 'Ban uploader',
-      onclick: () => (banned.has(s.uploaderUid) ? unban(s.uploaderUid) : ban(s.uploaderUid, s)),
-    }));
+    s.mine && el('button', { class: 'button quiet small', type: 'button', text: 'Edit', onclick: () => openShare(s) }),
+    (s.mine || isAdmin()) && el('button', { class: 'button quiet small danger', type: 'button', text: 'Remove', onclick: () => remove(s) }),
+    isAdmin() && el('button', { class: 'button quiet small', type: 'button', text: s.hidden ? 'Unhide' : 'Hide', onclick: () => setHidden(s, !s.hidden) }),
+    isAdmin() && !s.mine && s.uploaderUid && (banned.some((b) => b.uid === s.uploaderUid)
+      ? el('button', { class: 'button quiet small', type: 'button', text: 'Unban sharer', onclick: () => unban(s.uploaderUid) })
+      : el('button', { class: 'button quiet small danger', type: 'button', text: 'Ban sharer', onclick: () => ban(s.uploaderUid, s.uploaderName || 'this player') })));
 
   return el('li', { class: `sound${s.hidden ? ' is-hidden' : ''}`, 'data-id': s.id },
     el('div', { class: 'sound-head' }, el('h3', { text: s.name }), el('span', { class: 'pill', text: s.kind })),
@@ -247,77 +235,107 @@ function card(s) {
 }
 
 function renderAccount() {
-  $('sign-in').hidden = !!user;
-  $('who').hidden = !user;
-  $('share-button').hidden = !user || amBanned;
-  $('sign-out').hidden = !user;
-  if (user) {
-    $('who').replaceChildren('Signed in as ', el('b', { text: shortName(user.displayName) }),
-      isAdmin ? ' (admin)' : '', amBanned ? '. Sharing is turned off for your account.' : '');
+  const signedIn = !!session;
+  $('google-button').hidden = signedIn || !googleButtonDrawn;
+  $('dev-sign-in').hidden = signedIn || !DEV;
+  $('soon').hidden = signedIn || DEV || GOOGLE_READY;
+  $('who').hidden = !signedIn;
+  $('share-button').hidden = !signedIn || amBanned();
+  $('sign-out').hidden = !signedIn;
+  if (signedIn) {
+    $('who').replaceChildren('Signed in as ', el('b', { text: session.name || 'a player' }),
+      isAdmin() ? ' (admin)' : '', amBanned() ? '. Sharing is turned off for your account.' : '');
   }
-  $('admin-panel').hidden = !isAdmin;
+  $('admin-panel').hidden = !isAdmin();
 }
 
 function renderAdmin() {
-  if (!isAdmin) return;
+  if (!isAdmin()) return;
   const byId = new Map(sounds.map((s) => [s.id, s]));
+  const bannedUids = new Set(banned.map((b) => b.uid));
 
   $('reports').replaceChildren(...(reports.length ? reports.map((r) => {
-    const id = String(r.target || '').replace(/^sounds\//, '');
-    const s = byId.get(id);
+    const s = byId.get(r.soundId);
+    const reporterBanned = bannedUids.has(r.uid);
     return el('li', {},
       el('div', {},
         el('span', { class: 'reason', text: r.reason }),
-        el('span', { class: 'on' }, 'On ', el('b', { text: s ? s.name : `a sound that is gone (${id})` }),
-          ` · ${formatDate(r.createdAt)} · reported by ${r.uid}`)),
+        el('span', { class: 'on' }, 'On ', el('b', { text: s ? s.name : `${r.soundName || 'a sound'} (gone)` }),
+          ` · ${formatDate(r.createdAt)} · reported by `, el('code', { text: r.uid }))),
       s && el('button', { class: 'button quiet small', type: 'button', text: s.hidden ? 'Unhide' : 'Hide', onclick: () => setHidden(s, !s.hidden) }),
-      el('button', { class: 'button quiet small', type: 'button', text: 'Dismiss', onclick: () => dismiss(r) }));
+      el('button', { class: 'button quiet small', type: 'button', text: 'Dismiss', onclick: () => dismiss(r) }),
+      el('button', {
+        class: 'button quiet small danger', type: 'button',
+        text: reporterBanned ? 'Unban reporter' : 'Ban reporter',
+        title: 'The report carries the reporter’s uid. To ban a sound’s sharer, use Ban sharer on its card.',
+        onclick: () => (reporterBanned ? unban(r.uid) : ban(r.uid, 'the player who sent this report')),
+      }));
   }) : [el('li', { class: 'empty', text: 'No reports.' })]));
 
-  $('banned').replaceChildren(...(banned.size ? [...banned].map(([uid, reason]) =>
+  $('banned').replaceChildren(...(banned.length ? banned.map((b) =>
     el('li', {},
-      el('div', {}, el('span', { text: reason || 'No reason written down' }), el('span', { class: 'uid', text: uid })),
-      el('button', { class: 'button quiet small', type: 'button', text: 'Unban', onclick: () => unban(uid) })))
+      el('div', {}, el('span', { text: b.reason || 'No reason written down' }),
+        el('span', { class: 'uid' }, el('code', { text: b.uid }), ` · since ${formatDate(b.createdAt)}`)),
+      el('button', { class: 'button quiet small', type: 'button', text: 'Unban', onclick: () => unban(b.uid) })))
     : [el('li', { class: 'empty', text: 'Nobody is banned.' })]));
 }
 
-// ---- Downloading ----------------------------------------------------------------------------
+// ---- Downloading -------------------------------------------------------------------------------
 
 async function download(s, button) {
   button.disabled = true;
+  const url = `${API}/sounds/${encodeURIComponent(s.id)}/file`;
   try {
-    const url = await getDownloadURL(ref(storage, s.file));
-    try {
-      // Fetch it, so the saved file gets the sound's name. Needs the bucket
-      // to allow this page's origin (library/README.md, CORS); if it does
-      // not, fall back to opening the address, which still downloads.
-      const r = await fetch(url);
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    // Fetch it and hand it to the browser under the sound's name. If the
+    // fetch cannot reach the library at all (a browser that blocks it, say),
+    // open the address instead: the library names the file too.
+    let r = null;
+    try { r = await fetch(url); } catch (_) { /* unreachable from here */ }
+    if (r && !r.ok) {
+      let said = '';
+      try { said = (await r.json()).error || ''; } catch (_) { /* not JSON */ }
+      throw new Error(said || `The library answered ${r.status}.`);
+    }
+    if (r) {
       const blob = await r.blob();
       const a = el('a', { href: URL.createObjectURL(blob), download: fileNameFor(s) });
       document.body.append(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    } catch (_) {
+    } else {
       window.open(url, '_blank', 'noopener');
     }
-    // Counting is the one thing anyone may write: downloads goes up by one.
-    s.downloads = (s.downloads || 0) + 1;
-    updateDoc(doc(db, 'sounds', s.id), { downloads: increment(1) }).catch(() => {});
+    s.downloads = (s.downloads || 0) + 1;      // the library counted it; show the count it will show
     render();
   } catch (e) {
-    status(explain(e, 'downloading the sound'), true);
+    status(e.message, true);
   } finally {
     button.disabled = false;
   }
 }
 
-// ---- Reporting --------------------------------------------------------------------------------
+// ---- Stars and reports ---------------------------------------------------------------------------
+
+async function star(s, on, button) {
+  if (!session) {
+    status('Sign in to star a sound.');
+    return;
+  }
+  button.disabled = true;
+  try {
+    const r = await api(on ? 'PUT' : 'DELETE', `/sounds/${encodeURIComponent(s.id)}/star`);
+    s.stars = r.stars;
+    s.starred = r.starred;
+    render();
+  } catch (e) {
+    status(e.message, true);
+  }
+}
 
 async function report(s) {
-  if (!user) {
-    status('Sign in with Google to report a sound.');
+  if (!session) {
+    status('Sign in to report a sound.');
     return;
   }
   const reason = window.prompt(`What is wrong with "${s.name}"? A sentence is enough: it is not the sharer's own work, it is broken, it is not a sound at all…`);
@@ -325,76 +343,74 @@ async function report(s) {
   const text = reason.trim().slice(0, 300);
   if (!text) return;
   try {
-    await addDoc(collection(db, 'reports'), { target: `sounds/${s.id}`, uid: user.uid, reason: text, createdAt: serverTimestamp() });
+    await api('POST', `/sounds/${encodeURIComponent(s.id)}/report`, { reason: text });
     status('Thank you. An admin will look at it.');
-    if (isAdmin) loadAdminData();
+    if (isAdmin()) loadAdminData();
   } catch (e) {
-    status(explain(e, 'sending the report'), true);
+    status(e.message, true);
   }
 }
 
-// ---- The owner's and the admin's buttons -----------------------------------------------------
+// ---- The owner's and the admin's buttons ------------------------------------------------------------
 
 async function remove(s) {
   if (!window.confirm(`Remove "${s.name}" from the library? People who downloaded it keep their copy.`)) return;
   try {
-    await deleteDoc(doc(db, 'sounds', s.id));
-    if (isAdmin) await deleteObject(ref(storage, s.file)).catch(() => {});     // only admins may delete files
+    await api('DELETE', `/sounds/${encodeURIComponent(s.id)}`);
     sounds = sounds.filter((x) => x.id !== s.id);
     render();
     renderAdmin();
     status(`"${s.name}" is gone.`);
   } catch (e) {
-    status(explain(e, 'removing the sound'), true);
+    status(e.message, true);
   }
 }
 
 async function setHidden(s, hidden) {
   try {
-    await updateDoc(doc(db, 'sounds', s.id), { hidden });
+    await api('PATCH', `/sounds/${encodeURIComponent(s.id)}`, { hidden });
     s.hidden = hidden;
     render();
     renderAdmin();
+    status(hidden ? `"${s.name}" is hidden: only admins see it now.` : `"${s.name}" is back on the page.`);
   } catch (e) {
-    status(explain(e, hidden ? 'hiding the sound' : 'showing the sound'), true);
+    status(e.message, true);
   }
 }
 
-async function ban(uid, s) {
-  const reason = window.prompt(`Ban ${s.uploaderName || 'this player'} from sharing? Write why, for the record.`);
+async function ban(uid, who) {
+  const reason = window.prompt(`Ban ${who} from sharing? Write why, for the record.`);
   if (reason === null) return;
   try {
-    await setDoc(doc(db, 'banned', uid), { reason: reason.trim().slice(0, 300) });
-    banned.set(uid, reason.trim());
-    render();
-    renderAdmin();
+    await api('PUT', `/admin/banned/${encodeURIComponent(uid)}`, { reason: reason.trim().slice(0, 300) });
+    await loadAdminData();
+    status(`${uid} can no longer share. Their sounds stay until you hide or remove them.`);
   } catch (e) {
-    status(explain(e, 'banning'), true);
+    status(e.message, true);
   }
 }
 
 async function unban(uid) {
   try {
-    await deleteDoc(doc(db, 'banned', uid));
-    banned.delete(uid);
-    render();
-    renderAdmin();
+    await api('DELETE', `/admin/banned/${encodeURIComponent(uid)}`);
+    await loadAdminData();
+    status(`${uid} may share again.`);
   } catch (e) {
-    status(explain(e, 'unbanning'), true);
+    status(e.message, true);
   }
 }
 
 async function dismiss(r) {
   try {
-    await deleteDoc(doc(db, 'reports', r.id));
+    await api('DELETE', `/admin/reports/${encodeURIComponent(r.id)}`);
     reports = reports.filter((x) => x.id !== r.id);
     renderAdmin();
   } catch (e) {
-    status(explain(e, 'dismissing the report'), true);
+    status(e.message, true);
   }
 }
 
-// ---- Sharing a sound ------------------------------------------------------------------------------
+// ---- Sharing a sound ---------------------------------------------------------------------------------
 
 // Every plugin a program plays through: the instrument in each slot, the
 // effects on it, its MIDI plugins, and the effects on the whole program.
@@ -432,7 +448,7 @@ function pluginsIn(program) {
     for (const m of slot.midiEffects || []) take(m);
   }
   for (const e of program.effects || []) take(e);
-  return out.slice(0, 24);
+  return out.slice(0, 64);
 }
 
 function formError(text) {
@@ -489,9 +505,10 @@ async function chooseFile(file) {
     formError('That file is over 1 MB. A sound is a few KB; this one carries something that does not belong in it.');
     return;
   }
-  let sound;
+  let text, sound;
   try {
-    sound = JSON.parse(await file.text());
+    text = await file.text();
+    sound = JSON.parse(text);
   } catch (_) {
     formError('That is not a StageRig sound file.');
     return;
@@ -504,7 +521,7 @@ async function chooseFile(file) {
     formError('That sound was saved by a newer StageRig than this page knows. Update the page, or share it from StageRig.');
     return;
   }
-  shareFile = { sound, plugins: pluginsIn(sound.program) };
+  shareFile = { sound, text, plugins: pluginsIn(sound.program) };
   $('name').value = String(sound.name || file.name.replace(/\.stagerig-sound$/i, '')).slice(0, 60);
   $('about').value = String(sound.about || '').slice(0, 300);
   fillKinds(KINDS.includes(sound.kind) ? sound.kind : 'Other');
@@ -527,10 +544,11 @@ async function submitShare(ev) {
   const form = $('share-form');
   form.classList.add('busy');
   try {
+    let done;
     if (editing) {
-      await updateDoc(doc(db, 'sounds', editing.id), { name, kind, about });
+      await api('PATCH', `/sounds/${encodeURIComponent(editing.id)}`, { name, kind, about });
       Object.assign(editing, { name, kind, about });
-      status(`"${name}" is updated.`);
+      done = `"${name}" is updated.`;
     } else {
       if (!shareFile) return formError('Choose the sound file first.');
       if (!$('licence').checked) return formError('Tick the box: the library only takes sounds their makers place in the public domain.');
@@ -539,78 +557,94 @@ async function submitShare(ev) {
       // ones back so the file and the listing agree.
       const sound = { ...shareFile.sound, name, kind };
       if (about) sound.about = about; else delete sound.about;
-      const bytes = new Blob([JSON.stringify(sound)], { type: 'application/json' });
-      if (bytes.size >= MAX_FILE) return formError('That file is over 1 MB.');
+      const file = JSON.stringify(sound);
+      if (new Blob([file]).size >= MAX_FILE) return formError('That file is over 1 MB.');
 
-      // The document first, under a fresh id, then the file under that id.
-      const docRef = doc(collection(db, 'sounds'));
-      const data = {
-        name, kind, about,
-        plugins: shareFile.plugins,
-        file: `sounds/${docRef.id}.stagerig-sound`,
-        size: bytes.size,
-        uploaderUid: user.uid,
-        uploaderName: shortName(user.displayName),
-        licence: 'CC0-1.0',
-        createdAt: serverTimestamp(),
-        downloads: 0,
-        stars: 0,
-        hidden: false,
-      };
-      await setDoc(docRef, data);
-      try {
-        await uploadBytes(ref(storage, data.file), bytes, { contentType: 'application/json' });
-      } catch (e) {
-        await deleteDoc(docRef).catch(() => {});        // no file, no listing
-        throw e;
-      }
-      status(`"${name}" is in the library. Thank you.`);
+      const entry = { name, kind, about, plugins: shareFile.plugins, file };
+      if (typeof sound.stagerigVersion === 'string') entry.stagerigVersion = sound.stagerigVersion.slice(0, 40);
+      await api('POST', '/sounds', entry);
+      done = `"${name}" is in the library. Thank you.`;
     }
     closeShare();
-    await loadSounds();
+    await loadSounds(done);
   } catch (e) {
-    formError(explain(e, editing ? 'saving the changes' : 'sharing the sound') || 'Something went wrong.');
+    formError(e.message || 'Something went wrong.');
   } finally {
     form.classList.remove('busy');
   }
 }
 
-// ---- Signing in -------------------------------------------------------------------------------------
+// ---- Signing in ------------------------------------------------------------------------------------------
 
-async function signIn() {
+// Trades a Google ID token (or, in development, the fake JSON one) for a
+// library session, and remembers it.
+async function signInWith(googleIdToken) {
   try {
-    await signInWithPopup(auth, new GoogleAuthProvider());
+    const s = await api('POST', '/session', { googleIdToken });
+    setSession({ token: s.token, uid: s.uid, name: s.name, admin: !!s.admin, banned: !!s.banned });
+    closeShare();
+    await loadSounds(s.banned ? 'You are signed in. Sharing is turned off for your account.' : '');
+    await loadAdminData();
   } catch (e) {
-    const text = explain(e, 'signing in');
-    if (text) status(text, true);
+    status(e.message, true);
   }
 }
 
-onAuthStateChanged(auth, async (u) => {
-  user = u;
-  isAdmin = false;
-  amBanned = false;
-  banned = new Map();
+function signOut() {
+  setSession(null);
   reports = [];
+  banned = [];
   closeShare();
-  if (user) {
-    // You may read your own admin and banned docs, to learn where you stand.
-    const [a, b] = await Promise.all([
-      getDoc(doc(db, 'admins', user.uid)).catch(() => null),
-      getDoc(doc(db, 'banned', user.uid)).catch(() => null),
-    ]);
-    isAdmin = !!(a && a.exists());
-    amBanned = !!(b && b.exists());
-  }
+  if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
+  status('');
+  loadSounds();
+}
+
+// Google's sign-in button: their script draws it and hands back an ID token.
+function setUpGoogle() {
+  if (DEV || !GOOGLE_READY) return;
+  const script = el('script', { src: 'https://accounts.google.com/gsi/client', async: true, defer: true });
+  script.addEventListener('load', () => {
+    google.accounts.id.initialize({
+      client_id: GOOGLE_CLIENT_ID,
+      callback: (response) => signInWith(response.credential),
+      ux_mode: 'popup',
+    });
+    google.accounts.id.renderButton($('google-button'), { theme: 'filled_black', size: 'medium', shape: 'pill', text: 'signin_with' });
+    googleButtonDrawn = true;
+    renderAccount();
+  });
+  script.addEventListener('error', () => status('Google’s sign-in did not load. Browsing and downloading still work.', true));
+  document.head.append(script);
+}
+
+// In development the Worker takes a made-up player as plain JSON.
+function devSignIn(ev) {
+  ev.preventDefault();
+  const sub = $('dev-uid').value.trim() || 'alice-1';
+  const knownNames = { 'alice-1': 'Alice Brown', 'bob-1': 'Bob Carter', 'admin-1': 'Keeper' };
+  const name = knownNames[sub] || `${sub.replace(/[-_\d]+$/, '').replace(/^./, (c) => c.toUpperCase())} Test`;
+  signInWith(JSON.stringify({ sub, name }));
+}
+
+// An old session comes back on its own; ask the library whether it still
+// stands and whether this player is an admin or banned by now.
+async function resumeSession() {
+  session = loadSession();
   renderAccount();
-  await loadSounds();
-  if (isAdmin) await loadAdminData();
-});
+  if (!session) return;
+  try {
+    const me = await api('GET', '/me');
+    setSession({ ...session, name: me.name, admin: !!me.admin, banned: !!me.banned });
+  } catch (_) {
+    // api() already dropped a session that has run out; a network failure keeps it for next time.
+  }
+}
 
-// ---- Wiring ------------------------------------------------------------------------------------------
+// ---- Wiring ----------------------------------------------------------------------------------------------
 
-$('sign-in').addEventListener('click', signIn);
-$('sign-out').addEventListener('click', () => signOut(auth));
+$('sign-out').addEventListener('click', signOut);
+$('dev-sign-in').addEventListener('submit', devSignIn);
 $('share-button').addEventListener('click', () => openShare());
 $('cancel').addEventListener('click', closeShare);
 $('share-form').addEventListener('submit', submitShare);
@@ -618,7 +652,17 @@ $('file').addEventListener('change', (ev) => chooseFile(ev.target.files[0]));
 $('name').addEventListener('input', updateCounts);
 $('about').addEventListener('input', updateCounts);
 $('search').addEventListener('input', (ev) => { searchText = ev.target.value.trim().toLowerCase(); render(); });
+$('ban-form').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const uid = $('ban-uid').value.trim();
+  if (!uid) return;
+  ban(uid, `the player with the uid ${uid}`).then(() => { $('ban-uid').value = ''; });
+});
 
-$('sign-in').hidden = false;
 renderKinds();
 fillKinds('Other');
+setUpGoogle();
+resumeSession().then(async () => {
+  await loadSounds();
+  await loadAdminData();
+});

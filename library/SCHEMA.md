@@ -1,64 +1,83 @@
-# The community library's data
+# The community library's data and API
 
-Firebase: Firestore holds the index, Storage the files. StageRig (C++, over
-Firebase's REST APIs) and the web page (library.html, the Firebase JS SDK)
-both read and write exactly this. Anyone may read; sharing needs a Google
-sign-in; everything shared is CC0.
+A Cloudflare Worker (`worker/`) is the library: D1 holds the index, R2 the
+sound files. StageRig (C++, `Source/Library.cpp`) and the web page
+(`library.html`, `library.js`) both talk to it over this API and nothing
+else. Anyone may browse and download; sharing, starring and reporting need a
+Google sign-in; everything shared is CC0.
 
-## Firestore
+The API's address is `https://library.stagerig.org/v1` (the Worker's route).
+In development it is `http://127.0.0.1:8787/v1` (`wrangler dev` in `worker/`).
 
-`sounds/{id}` -- one ready sound (a `.stagerig-sound` file). `id` is the
-Firestore auto id.
+## A sound
 
-| field | type | set by | meaning |
-|---|---|---|---|
-| `name` | string, 1-60 | uploader | as the menu lists it |
-| `kind` | string | uploader | one of StageRig's twelve kinds (SfzSynth::categories), in this order: Pianos & Keys, Organs, Guitars, Bass, Strings, Woodwinds, Brass, Mallets & Bells, Drums & Percussion, Synths, Voices, Other |
-| `about` | string, 0-300 | uploader | a sentence |
-| `plugins` | array of {`name`, `format`, `maker`, `id`} | uploader | every plugin the sound plays through (instruments and effects, stand-ins left out), so a browser can see what it needs before downloading. `id` is the plugin's file or identifier as StageRig knows it (an LV2 URI, a VST3 path, an SFZ file's name), so StageRig can tell whether it has it without a scan; optional, absent in early entries |
-| `file` | string | uploader | Storage path: `sounds/{id}.stagerig-sound` |
-| `size` | int | uploader | bytes |
-| `uploaderUid` | string | uploader | == request.auth.uid |
-| `uploaderName` | string | uploader | Google display name (first name and initial is enough); shown as "shared by" |
-| `licence` | string | uploader | always `CC0-1.0` |
-| `stagerigVersion` | string | uploader | the StageRig that saved it, e.g. `0.1.108` |
-| `createdAt` | timestamp | uploader | serverTimestamp |
-| `downloads` | int | anyone | incremented by 1 on download (the only field anyone may write) |
-| `stars` | int | -- | kept by a Cloud Function later; 0 for now |
-| `hidden` | bool | admin | true: shown to nobody but admins |
+| field | type | meaning |
+|---|---|---|
+| `id` | string | 20 letters and digits, made by the Worker |
+| `name` | string, 1-60 | as the menu lists it |
+| `kind` | string | one of StageRig's twelve kinds (SfzSynth::categories), in this order: Pianos & Keys, Organs, Guitars, Bass, Strings, Woodwinds, Brass, Mallets & Bells, Drums & Percussion, Synths, Voices, Other |
+| `about` | string, 0-300 | a sentence |
+| `plugins` | array of {`name`, `format`, `maker`, `id`?} | every plugin the sound plays through (instruments and effects, stand-ins left out). `id` is the plugin's file or identifier as StageRig knows it (an LV2 URI, a VST3 path, an SFZ file's name), so StageRig can tell whether it has it without a scan; optional |
+| `size` | int | the file's bytes |
+| `uploaderName` | string | the sharer's first name and an initial |
+| `licence` | string | always `CC0-1.0` |
+| `stagerigVersion` | string | the StageRig that saved it; may be empty |
+| `createdAt` | string | ISO 8601, UTC |
+| `downloads` | int | counted by the Worker on each file fetch |
+| `stars` | int | how many players starred it |
+| `starred` | bool | only when signed in: whether you did |
+| `hidden` | bool | only for admins: a hidden sound is listed to admins alone |
+| `uploaderUid` | string | only for admins, to ban a sharer from their sound |
+| `mine` | bool | only when signed in: whether you shared it |
 
-`songs/{id}` -- slice 2 (a sound per part, tempo, charts). Not yet.
+The file itself is the `.stagerig-sound` JSON, at most 1 MB, kept in R2 as
+`sounds/{id}.stagerig-sound`.
 
-`reports/{id}`: `{ target: "sounds/{id}", uid, reason (string, 1-300), createdAt }`.
-Create needs sign-in; only admins read.
+## Signing in
 
-`admins/{uid}`: `{}`. Exists == this user is an admin. Only the Firebase
-console writes it.
+Google is the identity. The client gets a Google ID token (StageRig: the
+desktop OAuth flow with a loopback page; the web page: Google's sign-in
+button) and trades it for a library session:
 
-`banned/{uid}`: `{ reason }`. Written by admins; a banned user cannot create.
+`POST /v1/session` `{ "googleIdToken": "..." }` →
+`{ "token", "uid", "name", "admin", "banned" }`
 
-## Storage
+`token` lasts 90 days and goes in `Authorization: Bearer <token>` on every
+call that needs a sign-in. `uid` is Google's stable subject for the account.
+`name` is the first name and an initial, all the library ever shows.
 
-`sounds/{id}.stagerig-sound` -- the file; `contentType: application/json`;
-at most 1 MB (a sound is a few KB; a megabyte is a plugin state gone wrong).
-Read: anyone. Write: signed in, not banned, and `{id}` must be a sounds doc
-the writer owns (the app creates the document first, then uploads to its id),
-or the upload comes first and the document within the same minute -- rules
-cannot see across, so the file rule only checks auth, size and type; a file
-with no document is unreachable and swept by the admin page.
+In development (`DEV_FAKE_GOOGLE=1` in the Worker's `.dev.vars`) the Google
+ID token may instead be plain JSON `{"sub":"...","name":"..."}`, so tests
+and StageRig's emulator mode sign in without Google.
 
-## Rules in one sentence each
+## Calls
 
-- sounds: read where !hidden or admin; create where signed in, not banned,
-  uploaderUid == auth.uid, fields as above; update: owner may change
-  name/kind/about; anyone may increment downloads by exactly 1; admin may set
-  hidden; delete: owner or admin.
-- reports: create where signed in; read/update/delete admin.
-- admins: read own doc (to know you are one); no client writes.
-- banned: read own; admin writes.
+| call | needs | does |
+|---|---|---|
+| `GET /v1/sounds` | – | `{ "sounds": [...] }`, newest first, up to 1000; hidden ones only for an admin, `starred` and `mine` only when signed in |
+| `GET /v1/sounds/{id}/file` | – | the file, `application/json`, as an attachment named after the sound; counts a download |
+| `POST /v1/sounds` | sign-in, not banned | `{ name, kind, about, plugins, stagerigVersion, file }` where `file` is the sound's JSON text; → `{ "id" }`. At most 30 shares a day each |
+| `PATCH /v1/sounds/{id}` | owner, or admin | owner: `{ name?, kind?, about? }`; admin: also `{ hidden? }` |
+| `DELETE /v1/sounds/{id}` | owner, or admin | removes it and its file |
+| `PUT /v1/sounds/{id}/star` | sign-in | stars it (again is fine) |
+| `DELETE /v1/sounds/{id}/star` | sign-in | un-stars it |
+| `POST /v1/sounds/{id}/report` | sign-in | `{ reason }` (1-300) |
+| `GET /v1/me` | sign-in | `{ uid, name, admin, banned }` |
+| `GET /v1/admin/reports` | admin | `{ reports: [{ id, soundId, soundName, uid, reason, createdAt }] }` |
+| `DELETE /v1/admin/reports/{id}` | admin | dismisses it |
+| `GET /v1/admin/banned` | admin | `{ banned: [{ uid, reason, createdAt }] }` |
+| `PUT /v1/admin/banned/{uid}` | admin | `{ reason }`: bans (their sounds stay, hide them separately) |
+| `DELETE /v1/admin/banned/{uid}` | admin | unbans |
 
-## Emulator
+Errors are `{ "error": "a sentence for the player" }` with the status: 400 a
+bad request, 401 sign in, 403 not allowed (banned, not the owner), 404, 413
+too big, 429 too many shares.
 
-`firebase emulators:start` in this folder (firebase.json) runs Auth 9099,
-Firestore 8080, Storage 9199, with project `demo-stagerig` (a demo- project
-needs no account). StageRig uses it when `STAGERIG_LIBRARY_EMULATOR=1`.
+Admins are rows of the `admins` table, put there by hand once
+(`wrangler d1 execute stagerig-library --command "INSERT INTO admins VALUES ('<uid>')"`
+after that account's first sign-in; `GET /v1/me` shows the uid).
+
+## Tables (D1; worker/schema.sql)
+
+`sounds`, `stars`, `reports`, `admins`, `banned` -- the fields above, in
+snake_case. `sounds.plugins` is the JSON array as text.

@@ -1,0 +1,29 @@
+# The community library's Worker. SCHEMA.md (one folder up) says what it serves.
+#
+#   wrangler dev                       runs it here, with a local D1 and R2 (no account needed)
+#   wrangler d1 migrations apply ...   see ../README.md for going live
+name = "stagerig-library"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# Where the page lives. Development adds localhost on its own.
+[vars]
+ALLOWED_ORIGINS = "https://stagerig.org,https://www.stagerig.org"
+
+# The database. `database_id` is set when it is made (wrangler d1 create
+# stagerig-library); any value works for wrangler dev, which keeps a local one.
+[[d1_databases]]
+binding = "DB"
+database_name = "stagerig-library"
+database_id = "a4579fd1-685c-419d-9fd4-d651aeef5f38"
+migrations_dir = "migrations"
+
+# The files.
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "stagerig-library"
+
+# Secrets, not here: SESSION_SECRET (wrangler secret put SESSION_SECRET: any
+# long random string; signing sessions) and GOOGLE_CLIENT_IDS (the OAuth
+# client ids the tokens may be for, comma-separated: the desktop app's and
+# the page's). In development they come from .dev.vars, with DEV_FAKE_GOOGLE=1.

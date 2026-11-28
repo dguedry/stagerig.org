@@ -1,0 +1,165 @@
+// The library's API, end to end, against `wrangler dev` on 127.0.0.1:8787
+// (DEV_FAKE_GOOGLE=1 in .dev.vars, so sign-ins are plain JSON):
+//
+//   wrangler d1 migrations apply stagerig-library --local
+//   wrangler dev            (in another terminal)
+//   node test.mjs
+//
+// Admin checks need the test admin in the local database first:
+//   wrangler d1 execute stagerig-library --local --command "INSERT OR IGNORE INTO admins VALUES ('admin-1')"
+
+const BASE = process.env.LIBRARY_URL || 'http://127.0.0.1:8787';
+let passed = 0, failed = 0;
+const ok = (cond, what) => { if (cond) { ++passed; console.log ('  ok  ', what); } else { ++failed; console.log ('  FAIL', what); } };
+
+async function call (method, path, { body, token, raw = false } = {}) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  const r = await fetch (BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify (body) });
+  if (raw) return r;
+  let data = null;
+  try { data = await r.json(); } catch {}
+  return { status: r.status, data };
+}
+
+async function signIn (sub, name) {
+  const r = await call ('POST', '/v1/session', { body: { googleIdToken: JSON.stringify ({ sub, name }) } });
+  return r.data;
+}
+
+const soundFile = JSON.stringify ({ stagerigSound: 1, name: 'Test Pad', kind: 'Synths', program: { name: 'Test Pad', slots: [], effects: [], mappings: [] } });
+const stamp = Date.now() % 1000000;
+
+// --- sign-in --------------------------------------------------------------------
+const alice = await signIn ('alice-' + stamp, 'Alice Brown');
+ok (alice.token && alice.uid === 'alice-' + stamp && alice.name === 'Alice B.' && alice.admin === false && alice.banned === false, 'a sign-in gives a session, the uid and a short name');
+const bob = await signIn ('bob-' + stamp, 'Bob');
+ok (bob.name === 'Bob', 'a one-word name stays as it is');
+let r = await call ('POST', '/v1/session', { body: { googleIdToken: 'not.a.token' } });
+ok (r.status === 400, 'a token that is not Google\'s is refused');
+r = await call ('GET', '/v1/me', { token: alice.token + 'x' });
+ok (r.status === 401, 'a tampered session is refused');
+r = await call ('GET', '/v1/me', { token: alice.token });
+ok (r.status === 200 && r.data.uid === alice.uid, '/me says who you are');
+
+// --- sharing ----------------------------------------------------------------------
+r = await call ('POST', '/v1/sounds', { body: { name: 'X', kind: 'Synths', file: soundFile } });
+ok (r.status === 401, 'sharing needs a sign-in');
+const entry = { name: 'Test Pad ' + stamp, kind: 'Synths', about: 'A slow pad', stagerigVersion: '0.1.108',
+                plugins: [{ name: 'Surge XT', format: 'LV2', maker: 'Surge Synth Team', id: 'https://surge-synthesizer.github.io/lv2/surge-xt' },
+                          { name: 'Old one', format: 'LV2', maker: 'Nobody' }], file: soundFile };
+r = await call ('POST', '/v1/sounds', { token: alice.token, body: entry });
+ok (r.status === 201 && /^[A-Za-z0-9]{20}$/.test (r.data.id || ''), 'a signed-in share gets an id');
+const id = r.data.id;
+r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...entry, kind: 'Noise' } });
+ok (r.status === 400, 'a kind outside the twelve is refused');
+r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...entry, name: '' } });
+ok (r.status === 400, 'a sound needs a name');
+r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...entry, file: '{"nope":1}' } });
+ok (r.status === 400, 'a file that is not a StageRig sound is refused');
+r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...entry, file: soundFile + ' '.repeat (1100000) } });
+ok (r.status === 413, 'a file over 1 MB is refused');
+r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...entry, plugins: 'Surge' } });
+ok (r.status === 400, 'plugins must be a list');
+
+// --- listing and the file ---------------------------------------------------------
+r = await call ('GET', '/v1/sounds');
+let s = r.data.sounds.find ((x) => x.id === id);
+ok (r.status === 200 && s && r.data.sounds[0].id === id, 'anyone lists it, newest first');
+ok (s && s.name === entry.name && s.kind === 'Synths' && s.about === 'A slow pad' && s.uploaderName === 'Alice B.' && s.licence === 'CC0-1.0'
+    && s.size === Buffer.byteLength (soundFile) && s.downloads === 0 && s.stars === 0 && s.hidden === undefined && s.starred === undefined && s.uploaderUid === undefined
+    && s.plugins.length === 2 && s.plugins[0].id.startsWith ('https://') && s.plugins[1].id === undefined && typeof s.createdAt === 'string', 'the entry says what was shared');
+r = await call ('GET', '/v1/sounds', { token: alice.token });
+s = r.data.sounds.find ((x) => x.id === id);
+ok (s && s.mine === true && s.starred === false, 'signed in, it says mine and starred');
+let f = await call ('GET', `/v1/sounds/${id}/file`, { raw: true });
+const got = await f.text();
+ok (f.status === 200 && got === soundFile && (f.headers.get ('Content-Disposition') || '').includes ('.stagerig-sound') && f.headers.get ('Content-Type').startsWith ('application/json'), 'the file comes back as it went, as an attachment');
+r = await call ('GET', '/v1/sounds');
+ok (r.data.sounds.find ((x) => x.id === id).downloads === 1, 'a fetch counts one download');
+f = await call ('GET', '/v1/sounds/nothere00000000000000/file', { raw: true });
+ok (f.status === 404, 'a missing sound is 404');
+
+// --- stars and reports -------------------------------------------------------------
+r = await call ('PUT', `/v1/sounds/${id}/star`, { token: bob.token });
+ok (r.status === 200 && r.data.stars === 1 && r.data.starred === true, 'a star counts');
+r = await call ('PUT', `/v1/sounds/${id}/star`, { token: bob.token });
+ok (r.status === 200 && r.data.stars === 1, 'starring twice counts once');
+r = await call ('GET', '/v1/sounds', { token: bob.token });
+ok (r.data.sounds.find ((x) => x.id === id).starred === true, 'the lister sees their star');
+r = await call ('DELETE', `/v1/sounds/${id}/star`, { token: bob.token });
+ok (r.status === 200 && r.data.stars === 0, 'an un-star uncounts');
+r = await call ('PUT', `/v1/sounds/${id}/star`);
+ok (r.status === 401, 'starring needs a sign-in');
+r = await call ('POST', `/v1/sounds/${id}/report`, { token: bob.token, body: { reason: 'testing' } });
+ok (r.status === 201, 'a signed-in report is taken');
+r = await call ('POST', `/v1/sounds/${id}/report`, { token: bob.token, body: { reason: '' } });
+ok (r.status === 400, 'a report needs a reason');
+r = await call ('POST', `/v1/sounds/${id}/report`, { body: { reason: 'x' } });
+ok (r.status === 401, 'a report needs a sign-in');
+
+// --- editing -----------------------------------------------------------------------
+r = await call ('PATCH', `/v1/sounds/${id}`, { token: alice.token, body: { name: 'Renamed ' + stamp, about: 'Better words' } });
+ok (r.status === 200, 'the owner renames it');
+r = await call ('GET', '/v1/sounds');
+ok (r.data.sounds.find ((x) => x.id === id).name === 'Renamed ' + stamp, 'the new name is listed');
+r = await call ('PATCH', `/v1/sounds/${id}`, { token: bob.token, body: { name: 'Stolen' } });
+ok (r.status === 403, 'someone else cannot rename it');
+r = await call ('PATCH', `/v1/sounds/${id}`, { token: alice.token, body: { hidden: true } });
+ok (r.status === 403, 'the owner cannot hide their own sound');
+r = await call ('DELETE', `/v1/sounds/${id}`, { token: bob.token });
+ok (r.status === 403, 'someone else cannot remove it');
+
+// --- admins ---------------------------------------------------------------------------
+const admin = await signIn ('admin-1', 'Keeper');
+r = await call ('GET', '/v1/admin/reports', { token: bob.token });
+ok (r.status === 403, 'a player cannot read the reports');
+if (admin.admin) {
+  r = await call ('GET', '/v1/admin/reports', { token: admin.token });
+  const rep = r.data.reports.find ((x) => x.soundId === id);
+  ok (r.status === 200 && rep && rep.reason === 'testing' && rep.soundName.startsWith ('Renamed'), 'an admin reads the reports, with the sound\'s name');
+  r = await call ('PATCH', `/v1/sounds/${id}`, { token: admin.token, body: { hidden: true } });
+  ok (r.status === 200, 'an admin hides a sound');
+  r = await call ('GET', '/v1/sounds');
+  ok (!r.data.sounds.find ((x) => x.id === id), 'a hidden sound is listed to nobody');
+  f = await call ('GET', `/v1/sounds/${id}/file`, { raw: true });
+  ok (f.status === 404, 'nor fetched');
+  r = await call ('GET', '/v1/sounds', { token: admin.token });
+  ok (r.data.sounds.find ((x) => x.id === id)?.hidden === true, 'but to an admin, marked hidden');
+  ok (r.data.sounds.find ((x) => x.id === id)?.uploaderUid === alice.uid, 'and with the sharer\'s uid, to ban from');
+  r = await call ('PATCH', `/v1/sounds/${id}`, { token: admin.token, body: { hidden: false } });
+  ok (r.status === 200, 'and shown again');
+  r = await call ('DELETE', `/v1/admin/reports/${rep.id}`, { token: admin.token });
+  ok (r.status === 200, 'a report is dismissed');
+  r = await call ('PUT', `/v1/admin/banned/${bob.uid}`, { token: admin.token, body: { reason: 'spam' } });
+  ok (r.status === 200, 'an admin bans a player');
+  r = await call ('POST', '/v1/sounds', { token: bob.token, body: entry });
+  ok (r.status === 403, 'a banned player cannot share');
+  r = await call ('GET', '/v1/admin/banned', { token: admin.token });
+  ok (r.data.banned.some ((b) => b.uid === bob.uid && b.reason === 'spam'), 'the banned list says so');
+  r = await call ('DELETE', `/v1/admin/banned/${bob.uid}`, { token: admin.token });
+  ok (r.status === 200, 'and unbans');
+  r = await call ('PUT', `/v1/admin/banned/admin-1`, { token: admin.token, body: {} });
+  ok (r.status === 400, 'an admin cannot ban themselves');
+}
+else console.log ('  (admin checks skipped: admin-1 is not in the admins table)');
+
+// --- removing -----------------------------------------------------------------------
+r = await call ('DELETE', `/v1/sounds/${id}`, { token: alice.token });
+ok (r.status === 200, 'the owner removes it');
+r = await call ('GET', '/v1/sounds');
+ok (!r.data.sounds.find ((x) => x.id === id), 'and it is gone');
+f = await call ('GET', `/v1/sounds/${id}/file`, { raw: true });
+ok (f.status === 404, 'file and all');
+
+// --- the rest ----------------------------------------------------------------------
+r = await call ('GET', '/v1/nothing');
+ok (r.status === 404 && r.data.error, 'an unknown call is 404 with a sentence');
+const pre = await fetch (BASE + '/v1/sounds', { method: 'OPTIONS', headers: { Origin: 'https://stagerig.org' } });
+ok (pre.status === 204 && pre.headers.get ('Access-Control-Allow-Origin') === 'https://stagerig.org', 'the page\'s origin is allowed');
+const other = await fetch (BASE + '/v1/sounds', { headers: { Origin: 'https://evil.example' } });
+ok (!other.headers.get ('Access-Control-Allow-Origin'), 'other origins are not');
+
+console.log (`${passed} passed, ${failed} failed`);
+process.exit (failed ? 1 : 0);

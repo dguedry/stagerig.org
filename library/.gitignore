@@ -1,7 +1,4 @@
 node_modules/
-firebase-debug.log
-firestore-debug.log
-ui-debug.log
-storage-debug.log
 *.log
-.firebase/
+.wrangler/
+.dev.vars
