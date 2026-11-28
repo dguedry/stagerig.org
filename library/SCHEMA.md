@@ -23,6 +23,7 @@ In development it is `http://127.0.0.1:8787/v1` (`wrangler dev` in `worker/`).
 | `licence` | string | always `CC0-1.0` |
 | `stagerigVersion` | string | the StageRig that saved it; may be empty |
 | `createdAt` | string | ISO 8601, UTC |
+| `updatedAt` | string | ISO 8601, UTC; only once the sharer has replaced it (`PUT`) |
 | `downloads` | int | counted by the Worker on each file fetch |
 | `stars` | int | how many players starred it |
 | `starred` | bool | only when signed in: whether you did |
@@ -65,6 +66,7 @@ and StageRig's emulator mode sign in without Google.
 | `GET /v1/sounds` | – | `{ "sounds": [...] }`, newest first, up to 1000; hidden ones only for an admin, `starred` and `mine` only when signed in |
 | `GET /v1/sounds/{id}/file` | – | the file, `application/json`, as an attachment named after the sound; counts a download |
 | `POST /v1/sounds` | sign-in, not banned | `{ name, kind, about, plugins, stagerigVersion, file }` where `file` is the sound's JSON text; → `{ "id" }`. At most 30 shares a day each |
+| `PUT /v1/sounds/{id}` | owner, not banned | the same body as `POST /v1/sounds`: a newer version in place of the sound. The file, name, kind, about, plugins, size and version change; the id, sharer, `createdAt`, stars and downloads stay, and `updatedAt` is set; → `{ "ok": true }` |
 | `PATCH /v1/sounds/{id}` | owner, or admin | owner: `{ name?, kind?, about? }`; admin: also `{ hidden? }` |
 | `DELETE /v1/sounds/{id}` | owner, or admin | removes it and its file |
 | `PUT /v1/sounds/{id}/star` | sign-in | stars it (again is fine) |

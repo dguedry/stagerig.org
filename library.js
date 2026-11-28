@@ -207,7 +207,7 @@ function card(s) {
 
   const meta = el('p', { class: 'meta' },
     'Shared by ', el('b', { text: s.uploaderName || 'a player' }),
-    ` · ${formatDate(s.createdAt)} · ${formatSize(s.size || 0)} · ${plural(s.downloads || 0, 'download')} · ${plural(s.stars || 0, 'star')}`);
+    ` · ${formatDate(s.createdAt)}${s.updatedAt ? ` · updated ${formatDate(s.updatedAt)}` : ''} · ${formatSize(s.size || 0)} · ${plural(s.downloads || 0, 'download')} · ${plural(s.stars || 0, 'star')}`);
 
   const starButton = el('button', {
     class: `button quiet small star${s.starred ? ' on' : ''}`, type: 'button',
@@ -472,13 +472,13 @@ function openShare(s = null) {
   shareFile = null;
   formError('');
   $('share-panel').hidden = false;
-  $('file-field').hidden = !!s;
-  $('licence-field').hidden = !!s;
+  $('file-label').textContent = s ? 'A newer version of it (optional)' : 'Sound file';
+  $('licence-field').hidden = !!s;          // shown again once a new file is chosen
   $('share-title').textContent = s ? `Change "${s.name}"` : 'Share a sound';
   $('share-help').hidden = !!s;
   $('submit').textContent = s ? 'Save the changes' : 'Share it';
   $('file').value = '';
-  $('file-name').textContent = 'Choose a .stagerig-sound file…';
+  $('file-name').textContent = s ? 'Keep the file it has, or choose a .stagerig-sound file to put in its place…' : 'Choose a .stagerig-sound file…';
   $('name').value = s ? s.name : '';
   $('about').value = s ? (s.about || '') : '';
   $('licence').checked = false;
@@ -486,7 +486,7 @@ function openShare(s = null) {
   $('plugins-line').textContent = '';
   updateCounts();
   $('share-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  ($('file-field').hidden ? $('name') : $('file')).focus();
+  (s ? $('name') : $('file')).focus();
 }
 
 function closeShare() {
@@ -498,6 +498,7 @@ function closeShare() {
 async function chooseFile(file) {
   shareFile = null;
   $('plugins-line').textContent = '';
+  $('licence-field').hidden = !!editing;
   formError('');
   if (!file) return;
   $('file-name').textContent = `${file.name} (${formatSize(file.size)})`;
@@ -522,10 +523,14 @@ async function chooseFile(file) {
     return;
   }
   shareFile = { sound, text, plugins: pluginsIn(sound.program) };
-  $('name').value = String(sound.name || file.name.replace(/\.stagerig-sound$/i, '')).slice(0, 60);
-  $('about').value = String(sound.about || '').slice(0, 300);
-  fillKinds(KINDS.includes(sound.kind) ? sound.kind : 'Other');
-  updateCounts();
+  $('licence').checked = false;
+  $('licence-field').hidden = false;
+  if (!editing) {           // a change keeps the listed name, kind and sentence unless they are edited
+    $('name').value = String(sound.name || file.name.replace(/\.stagerig-sound$/i, '')).slice(0, 60);
+    $('about').value = String(sound.about || '').slice(0, 300);
+    fillKinds(KINDS.includes(sound.kind) ? sound.kind : 'Other');
+    updateCounts();
+  }
   const names = shareFile.plugins.map((p) => p.name);
   $('plugins-line').replaceChildren('Plays through: ', el('b', { text: names.length ? names.join(', ') : 'StageRig’s own instruments only' }));
 }
@@ -545,7 +550,7 @@ async function submitShare(ev) {
   form.classList.add('busy');
   try {
     let done;
-    if (editing) {
+    if (editing && !shareFile) {
       await api('PATCH', `/sounds/${encodeURIComponent(editing.id)}`, { name, kind, about });
       Object.assign(editing, { name, kind, about });
       done = `"${name}" is updated.`;
@@ -557,13 +562,20 @@ async function submitShare(ev) {
       // ones back so the file and the listing agree.
       const sound = { ...shareFile.sound, name, kind };
       if (about) sound.about = about; else delete sound.about;
+      if (sound.program && typeof sound.program === 'object') sound.program = { ...sound.program, name };
       const file = JSON.stringify(sound);
       if (new Blob([file]).size >= MAX_FILE) return formError('That file is over 1 MB.');
 
       const entry = { name, kind, about, plugins: shareFile.plugins, file };
       if (typeof sound.stagerigVersion === 'string') entry.stagerigVersion = sound.stagerigVersion.slice(0, 40);
-      await api('POST', '/sounds', entry);
-      done = `"${name}" is in the library. Thank you.`;
+      if (editing) {
+        // A newer version in its place: its id, stars and downloads stay
+        await api('PUT', `/sounds/${encodeURIComponent(editing.id)}`, entry);
+        done = `"${name}" is replaced with the new file.`;
+      } else {
+        await api('POST', '/sounds', entry);
+        done = `"${name}" is in the library. Thank you.`;
+      }
     }
     closeShare();
     await loadSounds(done);

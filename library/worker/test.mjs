@@ -115,6 +115,30 @@ ok (r.status === 403, 'the owner cannot hide their own sound');
 r = await call ('DELETE', `/v1/sounds/${id}`, { token: bob.token });
 ok (r.status === 403, 'someone else cannot remove it');
 
+// --- replacing: a newer version of the same sound ------------------------------------
+const soundFile2 = JSON.stringify ({ stagerigSound: 1, name: 'Test Pad 2', kind: 'Pianos & Keys', program: { name: 'Test Pad 2', slots: [], effects: [], mappings: [] } });
+const entry2 = { name: 'Test Pad v2 ' + stamp, kind: 'Pianos & Keys', about: 'Now with a piano', stagerigVersion: '0.1.110',
+                 plugins: [{ name: 'Dexed', format: 'VST3', maker: 'Digital Suburban', id: 'Dexed.vst3' }], file: soundFile2 };
+r = await call ('PUT', `/v1/sounds/${id}`, { token: bob.token, body: entry2 });
+ok (r.status === 403, 'someone else cannot replace it');
+r = await call ('PUT', `/v1/sounds/${id}`, { body: entry2 });
+ok (r.status === 401, 'replacing needs a sign-in');
+r = await call ('PUT', `/v1/sounds/${id}`, { token: alice.token, body: { ...entry2, file: '{"nope":1}' } });
+ok (r.status === 400, 'a replacement that is not a StageRig sound is refused');
+r = await call ('PUT', `/v1/sounds/nothere00000000000000`, { token: alice.token, body: entry2 });
+ok (r.status === 404, 'replacing a sound that is not there is 404');
+r = await call ('PUT', `/v1/sounds/${id}/star`, { token: bob.token });
+r = await call ('PUT', `/v1/sounds/${id}`, { token: alice.token, body: entry2 });
+ok (r.status === 200, 'the sharer replaces it');
+r = await call ('GET', '/v1/sounds', { token: alice.token });
+s = r.data.sounds.find ((x) => x.id === id);
+ok (s && s.name === entry2.name && s.kind === 'Pianos & Keys' && s.about === 'Now with a piano' && s.size === Buffer.byteLength (soundFile2)
+    && s.stagerigVersion === '0.1.110' && s.plugins.length === 1 && s.plugins[0].id === 'Dexed.vst3' && typeof s.updatedAt === 'string', 'the entry now says what replaced it');
+ok (s && s.stars === 1 && s.downloads === 1 && s.mine === true && r.data.sounds[0].id === id, 'its stars, downloads, sharer and place stay');
+f = await call ('GET', `/v1/sounds/${id}/file`, { raw: true });
+ok (f.status === 200 && await f.text() === soundFile2, 'the file is the new one');
+r = await call ('DELETE', `/v1/sounds/${id}/star`, { token: bob.token });
+
 // --- admins ---------------------------------------------------------------------------
 const admin = await signIn ('admin-1', 'Keeper');
 r = await call ('GET', '/v1/admin/reports', { token: bob.token });
@@ -122,7 +146,7 @@ ok (r.status === 403, 'a player cannot read the reports');
 if (admin.admin) {
   r = await call ('GET', '/v1/admin/reports', { token: admin.token });
   const rep = r.data.reports.find ((x) => x.soundId === id);
-  ok (r.status === 200 && rep && rep.reason === 'testing' && rep.soundName.startsWith ('Renamed'), 'an admin reads the reports, with the sound\'s name');
+  ok (r.status === 200 && rep && rep.reason === 'testing' && rep.soundName.startsWith ('Test Pad v2'), 'an admin reads the reports, with the sound\'s name');
   r = await call ('PATCH', `/v1/sounds/${id}`, { token: admin.token, body: { hidden: true } });
   ok (r.status === 200, 'an admin hides a sound');
   r = await call ('GET', '/v1/sounds');

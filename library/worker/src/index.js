@@ -166,6 +166,7 @@ function soundOut (row, { admin = false, session = null, starred = new Set(), } 
   const s = { id: row.id, name: row.name, kind: row.kind, about: row.about, plugins: JSON.parse (row.plugins || '[]'),
               size: row.size, uploaderName: row.uploader_name, licence: row.licence, stagerigVersion: row.stagerig_version,
               createdAt: row.created_at, downloads: row.downloads, stars: row.stars };
+  if (row.updated_at) s.updatedAt = row.updated_at;
   if (admin) { s.hidden = !!row.hidden; s.uploaderUid = row.uploader_uid; }   // to ban a sharer from their sound
   if (session) { s.starred = starred.has (row.id); s.mine = row.uploader_uid === session.uid; }
   return s;
@@ -194,9 +195,8 @@ async function getFile (request, env, id) {
                                                'Cache-Control': 'no-store' } });
 }
 
-async function shareSound (request, env) {
-  const session = await needSession (request, env);
-  if (await isBanned (env, session.uid)) throw new Fail (403, 'This account cannot share');
+// What a share (POST) and a replacement (PUT) both send: checked, and the file as bytes.
+async function soundIn (request) {
   const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
   const name = str (body.name, 60, 'The name', { required: true });
   const kind = str (body.kind, 40, 'The kind', { required: true });
@@ -210,6 +210,13 @@ async function shareSound (request, env) {
   let parsed;
   try { parsed = JSON.parse (body.file); } catch { throw new Fail (400, 'The sound file is not a StageRig sound'); }
   if (!parsed || parsed.stagerigSound !== 1 || !parsed.program) throw new Fail (400, 'The sound file is not a StageRig sound');
+  return { name, kind, about, plugins, version, bytes };
+}
+
+async function shareSound (request, env) {
+  const session = await needSession (request, env);
+  if (await isBanned (env, session.uid)) throw new Fail (403, 'This account cannot share');
+  const { name, kind, about, plugins, version, bytes } = await soundIn (request);
 
   const since = new Date (Date.now() - 86400000).toISOString();
   const today = await env.DB.prepare ('SELECT COUNT(*) AS n FROM sounds WHERE uploader_uid = ? AND created_at > ?').bind (session.uid, since).first();
@@ -220,6 +227,22 @@ async function shareSound (request, env) {
   await env.DB.prepare ('INSERT INTO sounds (id, name, kind, about, plugins, size, uploader_uid, uploader_name, stagerig_version, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
     .bind (id, name, kind, about, JSON.stringify (plugins), bytes.length, session.uid, session.name, version, now()).run();
   return json ({ id }, 201);
+}
+
+/* The sharer puts a newer version in place of the one they shared: the file
+   and all that describes it change; the id, who shared it, when, its stars
+   and its downloads stay, so every link and star still points at it. */
+async function replaceSound (request, env, id) {
+  const session = await needSession (request, env);
+  const row = await env.DB.prepare ('SELECT uploader_uid FROM sounds WHERE id = ?').bind (id).first();
+  if (!row) throw new Fail (404, 'There is no such sound');
+  if (row.uploader_uid !== session.uid) throw new Fail (403, 'Only whoever shared it can replace it');
+  if (await isBanned (env, session.uid)) throw new Fail (403, 'This account cannot share');
+  const { name, kind, about, plugins, version, bytes } = await soundIn (request);
+  await env.FILES.put (`sounds/${id}.stagerig-sound`, bytes, { httpMetadata: { contentType: 'application/json' } });
+  await env.DB.prepare ('UPDATE sounds SET name = ?, kind = ?, about = ?, plugins = ?, size = ?, stagerig_version = ?, updated_at = ? WHERE id = ?')
+    .bind (name, kind, about, JSON.stringify (plugins), bytes.length, version, now(), id).run();
+  return json ({ ok: true });
 }
 
 async function editSound (request, env, id) {
@@ -343,6 +366,7 @@ const routes = [
   ['GET',    /^\/v1\/sounds$/,                       (q, e) => listSounds (q, e)],
   ['POST',   /^\/v1\/sounds$/,                       (q, e) => shareSound (q, e)],
   ['GET',    /^\/v1\/sounds\/([A-Za-z0-9]+)\/file$/, (q, e, m) => getFile (q, e, m[1])],
+  ['PUT',    /^\/v1\/sounds\/([A-Za-z0-9]+)$/,       (q, e, m) => replaceSound (q, e, m[1])],
   ['PATCH',  /^\/v1\/sounds\/([A-Za-z0-9]+)$/,       (q, e, m) => editSound (q, e, m[1])],
   ['DELETE', /^\/v1\/sounds\/([A-Za-z0-9]+)$/,       (q, e, m) => deleteSound (q, e, m[1])],
   ['PUT',    /^\/v1\/sounds\/([A-Za-z0-9]+)\/star$/, (q, e, m) => star (q, e, m[1], true)],

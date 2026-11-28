@@ -10,7 +10,7 @@ API and to nothing else.
 |---|---|
 | [`SCHEMA.md`](SCHEMA.md) | The contract: what a sound is, every call, the errors, how signing in works |
 | `worker/src/index.js` | The Worker: the whole API, one file |
-| `worker/migrations/` | The D1 tables (`0001_tables.sql`) |
+| `worker/migrations/` | The D1 tables (`0001_tables.sql`) and their changes since (`0002_...`) |
 | `worker/wrangler.toml` | Its name, the D1 and R2 bindings, the allowed origins |
 | `worker/test.mjs` | The API end to end, against a running Worker |
 | `worker/seed.mjs` | A few sounds, a star, a report and a ban, for trying the page |
