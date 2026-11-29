@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>StageRig library: sounds the players share</title>
-<meta name="description" content="Ready sounds for StageRig, shared by the people who play it. Free to use for anything. Download one, or share your own.">
+<title>StageRig library: sounds the players share, and recipes for Windows plugins</title>
+<meta name="description" content="Ready sounds for StageRig, shared by the people who play it, and VST Environment's recipes: the settings that made a Windows plugin work on Linux, with a star from everyone it worked for.">
 <link rel="canonical" href="https://stagerig.org/library.html">
 <meta property="og:title" content="StageRig library: sounds the players share">
 <meta property="og:description" content="Ready sounds for StageRig, shared by the people who play it. Free to use for anything.">
@@ -17,7 +17,7 @@
 <link rel="apple-touch-icon" href="assets/img/icon-256.png">
 <link rel="preload" href="assets/fonts/montserrat.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css?v=5">
-<link rel="stylesheet" href="library.css?v=2">
+<link rel="stylesheet" href="library.css?v=3">
 </head>
 <body>
 
@@ -39,7 +39,21 @@
 <main id="main">
 
 <section class="product library" id="library">
-  <div class="intro">
+  <div class="tabs views" role="tablist" aria-label="What to browse" id="views">
+    <button type="button" role="tab" id="view-sounds" aria-selected="true">Sounds</button>
+    <button type="button" role="tab" id="view-recipes" aria-selected="false">Recipes for Windows plugins</button>
+  </div>
+
+  <div class="intro" id="recipes-intro" hidden>
+    <p class="eyebrow">The library</p>
+    <h2>Recipes for Windows plugins</h2>
+    <p class="lede">A recipe is the few settings that made a Windows plugin, program
+      or installer work on Linux in <a href="index.html#vstenv">VST Environment</a>.
+      People share the one that worked for them from the app, and the app applies
+      the best one for you. A star says: this worked for me too.</p>
+  </div>
+
+  <div class="intro" id="sounds-intro">
     <p class="eyebrow">The library</p>
     <h2>Sounds the players share</h2>
     <p class="lede">A ready sound is a whole StageRig program in one small file:
@@ -68,12 +82,22 @@
   </div>
 
   <div class="tabs kinds" role="tablist" aria-label="Kind of sound" id="kinds"></div>
+  <div class="tabs kinds" role="tablist" aria-label="Kind of recipe" id="recipe-kinds" hidden></div>
 
   <p class="lib-status" id="status" aria-live="polite">Loading the sounds…</p>
 
+  <ul class="sounds" id="recipes" hidden></ul>
+
+  <p class="rig-note" id="recipes-note" hidden>In VST Environment: the gear button beside a program or
+    plugin opens <b>Troubleshoot</b>. Try one setting at a time; when one works,
+    <b>Share this recipe…</b> sends it here. The app fetches the recipes that
+    stand once a day, so the next person with that plugin gets the fix without
+    looking for it. For each plugin it applies the recipe with the most stars,
+    less the people who said it did not work.</p>
+
   <ul class="sounds" id="sounds"></ul>
 
-  <p class="rig-note">On the rig: <b>+ Add instrument &#9656; Ready sound &#9656; Open a sound
+  <p class="rig-note" id="sounds-note">On the rig: <b>+ Add instrument &#9656; Ready sound &#9656; Open a sound
     file…</b> opens a downloaded file into the program you are on. A sound plays
     through the plugins its card lists; the ones you do not have are left out and
     StageRig says so.</p>
@@ -124,7 +148,7 @@
   <section class="admin-panel" id="admin-panel" hidden aria-labelledby="admin-title">
     <p class="eyebrow">Admin</p>
     <h3 id="admin-title">Reports</h3>
-    <p class="admin-note">What players flagged. Hiding a sound takes it off the
+    <p class="admin-note">What players flagged, sounds and recipes. Hiding one takes it off the
       page for everyone but admins; banning stops a player from sharing any
       more, and hides nothing by itself.</p>
     <ul class="reports" id="reports"></ul>
@@ -152,10 +176,10 @@
     <a href="https://github.com/dguedry/stagerig/issues">Report a problem</a>
   </nav>
   <p>Free software under the GPL-3.0. The sounds in the library are placed in
-    the public domain (CC0) by the people who share them. Plugin names belong
+    the public domain (CC0) by the people who share them, and so are the recipes. Plugin names belong
     to their makers, and none of these projects is affiliated with them.</p>
 </footer>
 
-<script type="module" src="library.js?v=2"></script>
+<script type="module" src="library.js?v=3"></script>
 </body>
 </html>

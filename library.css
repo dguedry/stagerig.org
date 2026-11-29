@@ -130,3 +130,17 @@ button.button.star.on { border-color: var(--amber); color: var(--amber); }
 @media (min-width: 601px) and (max-width: 900px) {
   .sounds { grid-template-columns: 1fr 1fr; }
 }
+
+/* Sounds or recipes */
+.tabs.views { display: inline-flex; flex-wrap: wrap; margin: 0 0 28px; border-radius: 18px; }
+
+/* A recipe's card: the settings it turns, and who it worked for */
+.sound .settings { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 15px; }
+.settings li { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: space-between; padding: 6px 10px; border-radius: 10px; background: #020810; border: 1px solid var(--line); }
+.settings .knob { color: var(--soft); }
+.settings .value { color: var(--white); font-weight: 500; }
+.sound .tally { margin: 0; font-size: 15px; color: var(--text); }
+.sound .tally .stars { color: var(--amber); font-weight: 600; }
+.sound .tally .failed { color: #7f93a8; }
+.sound.is-target { border-color: var(--amber); }
+.sound .star.on, .sound .failed-button.on { border-color: var(--amber); color: var(--white); }

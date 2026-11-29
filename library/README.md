@@ -14,7 +14,7 @@ API and to nothing else.
 | `worker/wrangler.toml` | Its name, the D1 and R2 bindings, the allowed origins |
 | `worker/test.mjs` | The API end to end, against a running Worker |
 | `worker/seed.mjs` | A few sounds, a star, a report and a ban, for trying the page |
-| `../library.html`, `../library.js`, `../library.css` | The page: browse and download for anyone; share, star and report with a sign-in; an admin panel |
+| `../library.html`, `../library.js`, `../library.css` | The page: browse and download for anyone; share, star and report with a sign-in; an admin panel. Its second view, `library.html#recipes`, lists vstenv's recipes: a star is a vote that it helped, **Did not work for me** one that it did not (`#recipe=<id>` shows one recipe first) |
 
 The Worker's address is `https://library.stagerig.org/v1`; locally it is
 `http://127.0.0.1:8787/v1`. The page picks the local one when it is opened

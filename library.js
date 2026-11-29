@@ -39,6 +39,12 @@ let editing = null;         // the sound the share form is changing, or null whe
 let shareFile = null;       // { sound, plugins, text } parsed from the chosen file
 let googleButtonDrawn = false;
 
+// VST Environment's recipes share the page: one view or the other.
+let view = 'sounds';        // 'sounds' | 'recipes'
+let recipes = [];           // every recipe this viewer may see, newest first
+let recipeKind = 'All';
+let recipeTarget = '';      // the id a link pointed at (#recipe=<id>): shown first, outlined
+
 const isAdmin = () => !!(session && session.admin);
 const amBanned = () => !!(session && session.banned);
 
@@ -138,18 +144,19 @@ function setSession(s) {
 // Fetches the list again. `message` is what to say once it is back (a thank
 // you after a share, for instance); otherwise the status line clears.
 async function loadSounds(message = '') {
-  status('Loading the sounds…');
+  const here = () => view === 'sounds';           // the status line belongs to the view that is showing
+  if (here()) status('Loading the sounds…');
   try {
     const data = await api('GET', '/sounds');
     sounds = (data.sounds || []).slice();
     sounds.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-    status('');
+    if (here()) status('');
   } catch (e) {
     sounds = [];
-    status(e.message, true);
+    if (here()) status(e.message, true);
   }
   render();
-  if (message && !$('status').classList.contains('error')) status(message);
+  if (message && here() && !$('status').classList.contains('error')) status(message);
 }
 
 async function loadAdminData() {
@@ -189,6 +196,7 @@ function render() {
   const list = $('sounds');
   const shown = sounds.filter(matches);
   list.replaceChildren(...shown.map(card));
+  if (view !== 'sounds') { renderRecipes(); return; }
   if (!$('status').classList.contains('error')) {
     if (sounds.length === 0) status('Nothing here yet. Sign in to share the first sound.');
     else if (shown.length === 0) status('No sound matches. Try another word, or another kind.');
@@ -241,7 +249,7 @@ function renderAccount() {
   $('dev-sign-in').hidden = signedIn || !DEV;
   $('soon').hidden = signedIn || DEV || GOOGLE_READY;
   $('who').hidden = !signedIn;
-  $('share-button').hidden = !signedIn || amBanned();
+  $('share-button').hidden = !signedIn || amBanned() || view !== 'sounds';
   $('sign-out').hidden = !signedIn;
   if (signedIn) {
     $('who').replaceChildren('Signed in as ', el('b', { text: session.name || 'a player' }),
@@ -258,6 +266,18 @@ function renderAdmin() {
   $('reports').replaceChildren(...(reports.length ? reports.map((r) => {
     const s = byId.get(r.soundId);
     const reporterBanned = bannedUids.has(r.uid);
+    if (r.recipeId) {
+      const rec = recipes.find((x) => x.id === r.recipeId);
+      return el('li', {},
+        el('div', {},
+          el('span', { class: 'reason', text: r.reason }),
+          el('span', { class: 'on' }, 'On the recipe for ', el('b', { text: rec ? rec.name : `${r.recipeName || 'a recipe'} (gone)` }),
+            ` · ${formatDate(r.createdAt)} · reported by `, el('code', { text: r.uid }))),
+        rec && el('button', { class: 'button quiet small', type: 'button', text: rec.hidden ? 'Unhide' : 'Hide', onclick: () => hideRecipe(rec, !rec.hidden) }),
+        el('button', { class: 'button quiet small', type: 'button', text: 'Dismiss', onclick: () => dismiss(r) }),
+        el('button', { class: 'button quiet small danger', type: 'button', text: reporterBanned ? 'Unban reporter' : 'Ban reporter',
+                       onclick: () => (reporterBanned ? unban(r.uid) : ban(r.uid, 'the player who sent this report')) }));
+    }
     return el('li', {},
       el('div', {},
         el('span', { class: 'reason', text: r.reason }),
@@ -610,6 +630,223 @@ async function submitShare(ev) {
   }
 }
 
+// ---- Recipes (VST Environment) -----------------------------------------------------------------------
+
+// A recipe is knob: value, from VST Environment's fixed menus. These are the
+// app's own words for them (its recipes.py); a knob or value the page does not
+// know yet is shown as it is.
+const RECIPE_KINDS = { programs: 'Program', plugins: 'Plugin', installs: 'Installer' };
+const KNOB_LABELS = {
+  rendering: 'Direct3D', wm_away: 'Keep the window manager away', browser_software_gl: 'Software rendering for its browser window',
+  desktop_menu_colors: 'Desktop theme colours in menus', hide_wine: 'Hide Wine', winver: 'Windows version it sees',
+  dpi_aware: 'High-resolution screen support', audio_helpers: 'Priority for its audio helper threads',
+  force_dnd: 'Fix dropping files onto the plugin', silent: 'Install without its windows', disable_dll: 'Wine component switched off',
+  as_program: 'Kept as a program, not run as a setup',
+};
+const VALUE_LABELS = {
+  on: 'On', off: 'Off', dxvk: 'DXVK', wine: 'Wine’s Direct3D', gdi: 'No Direct3D 11',
+  win7: 'Windows 7', win8: 'Windows 8', win10: 'Windows 10', win11: 'Windows 11',
+};
+const ENV_LABELS = { gpu: 'Graphics', session: 'Desktop', distribution: 'Linux', wine: 'Wine', dxvk: 'DXVK', vstenv: 'VST Environment' };
+
+function settingsList(settings) {
+  return el('ul', { class: 'settings' }, ...Object.entries(settings || {}).map(([k, v]) =>
+    el('li', {}, el('span', { class: 'knob', text: KNOB_LABELS[k] || k }), el('span', { class: 'value', text: VALUE_LABELS[v] || v }))));
+}
+
+function envLine(env) {
+  return Object.entries(ENV_LABELS).filter(([k]) => env && env[k]).map(([k, label]) => `${label}: ${env[k]}`).join(' · ');
+}
+
+async function loadRecipes(message = '') {
+  if (view === 'recipes') status('Loading the recipes…');
+  try {
+    const data = await api('GET', '/recipes');
+    recipes = (data.recipes || []).slice();
+    if (view === 'recipes') status('');
+  } catch (e) {
+    recipes = [];
+    if (view === 'recipes') status(e.message, true);
+  }
+  renderRecipes();
+  renderAdmin();
+  if (message && view === 'recipes' && !$('status').classList.contains('error')) status(message);
+}
+
+function renderRecipeKinds() {
+  $('recipe-kinds').replaceChildren(...['All', ...Object.keys(RECIPE_KINDS)].map((kind) =>
+    el('button', {
+      type: 'button', role: 'tab', 'aria-selected': String(kind === recipeKind), text: kind === 'All' ? 'All' : `${RECIPE_KINDS[kind]}s`,
+      onclick: () => { recipeKind = kind; renderRecipeKinds(); renderRecipes(); },
+    })));
+}
+
+function recipeMatches(r) {
+  if (recipeKind !== 'All' && r.kind !== recipeKind) return false;
+  if (!searchText) return true;
+  const hay = [r.name, r.why, r.version, r.uploaderName, RECIPE_KINDS[r.kind],
+               ...Object.entries(r.settings || {}).flatMap(([k, v]) => [KNOB_LABELS[k] || k, VALUE_LABELS[v] || v])]
+    .join(' ').toLowerCase();
+  return searchText.split(/\s+/).every((word) => hay.includes(word));
+}
+
+// Most stars first (what worked for the most people), the one a link pointed at before all.
+function recipeOrder(a, b) {
+  if (recipeTarget && (a.id === recipeTarget) !== (b.id === recipeTarget)) return a.id === recipeTarget ? -1 : 1;
+  return (b.helped - b.failed) - (a.helped - a.failed) || String(b.createdAt).localeCompare(String(a.createdAt));
+}
+
+function renderRecipes() {
+  if (view !== 'recipes') return;
+  const shown = recipes.filter(recipeMatches).sort(recipeOrder);
+  $('recipes').replaceChildren(...shown.map(recipeCard));
+  if (!$('status').classList.contains('error')) {
+    if (recipes.length === 0) status('No recipes yet. They come from VST Environment: Troubleshoot, then Share this recipe…');
+    else if (shown.length === 0) status('No recipe matches. Try another word, or another kind.');
+    else status(shown.length === recipes.length ? '' : `${plural(shown.length, 'recipe')} of ${recipes.length}`);
+  }
+}
+
+function recipeCard(r) {
+  const starred = r.vote === 'helped';
+  const saidNo = r.vote === 'failed';
+  const tally = el('p', { class: 'tally' },
+    el('span', { class: 'stars', text: `★ ${r.helped || 0}` }),
+    ` ${r.helped === 1 ? 'person says' : 'people say'} it worked`,
+    r.failed ? el('span', { class: 'failed', text: ` · ${r.failed} say${r.failed === 1 ? 's' : ''} it did not` }) : null);
+
+  const env = envLine(r.env);
+  const meta = el('p', { class: 'meta' },
+    'Shared by ', el('b', { text: r.uploaderName || 'someone' }),
+    ` · ${formatDate(r.createdAt)}${r.version ? ` · version ${r.version}` : ''}${env ? ` · worked on ${env}` : ''}`);
+
+  const actions = el('div', { class: 'sound-actions' },
+    el('button', {
+      class: `button quiet small star${starred ? ' on' : ''}`, type: 'button', 'aria-pressed': String(starred),
+      title: starred ? 'Take your star back' : 'It worked for me too', text: `${starred ? '★' : '☆'} ${starred ? 'Starred' : 'It worked for me'}`,
+      onclick: (ev) => voteRecipe(r, starred ? null : true, ev.currentTarget),
+    }),
+    el('button', {
+      class: `button quiet small failed-button${saidNo ? ' on' : ''}`, type: 'button', 'aria-pressed': String(saidNo),
+      title: saidNo ? 'Take that back' : 'I tried it and it did not help', text: saidNo ? 'Did not work for me ✓' : 'Did not work for me',
+      onclick: (ev) => voteRecipe(r, saidNo ? null : false, ev.currentTarget),
+    }),
+    el('button', { class: 'button quiet small', type: 'button', text: 'Report', onclick: () => reportRecipe(r) }),
+    r.mine && el('button', { class: 'button quiet small', type: 'button', text: 'Edit', onclick: () => editRecipe(r) }),
+    (r.mine || isAdmin()) && el('button', { class: 'button quiet small danger', type: 'button', text: 'Remove', onclick: () => removeRecipe(r) }),
+    isAdmin() && el('button', { class: 'button quiet small', type: 'button', text: r.hidden ? 'Unhide' : 'Hide', onclick: () => hideRecipe(r, !r.hidden) }));
+
+  return el('li', { class: `sound${r.hidden ? ' is-hidden' : ''}${r.id === recipeTarget ? ' is-target' : ''}`, 'data-id': r.id },
+    el('div', { class: 'sound-head' }, el('h3', { text: r.name }), el('span', { class: 'pill', text: RECIPE_KINDS[r.kind] || r.kind })),
+    r.hidden && el('span', { class: 'flag', text: 'Hidden: only admins see this' }),
+    r.why && el('p', { class: 'about', text: r.why }),
+    settingsList(r.settings), tally, meta, actions);
+}
+
+// helped: true (a star), false (it did not work), null (take my word back).
+async function voteRecipe(r, helped, button) {
+  if (!session) {
+    status('Sign in to say whether a recipe worked for you.');
+    return;
+  }
+  button.disabled = true;
+  try {
+    const path = `/recipes/${encodeURIComponent(r.id)}/vote`;
+    const counts = helped === null ? await api('DELETE', path) : await api('PUT', path, { helped });
+    r.helped = counts.helped;
+    r.failed = counts.failed;
+    r.vote = helped === null ? undefined : (helped ? 'helped' : 'failed');
+    renderRecipes();
+  } catch (e) {
+    status(e.message, true);
+    button.disabled = false;
+  }
+}
+
+async function reportRecipe(r) {
+  if (!session) {
+    status('Sign in to report a recipe.');
+    return;
+  }
+  const reason = window.prompt(`What is wrong with the recipe for "${r.name}"? A sentence is enough.`);
+  if (reason === null) return;
+  const text = reason.trim().slice(0, 300);
+  if (!text) return;
+  try {
+    await api('POST', `/recipes/${encodeURIComponent(r.id)}/report`, { reason: text });
+    status('Thank you. An admin will look at it.');
+    if (isAdmin()) loadAdminData();
+  } catch (e) {
+    status(e.message, true);
+  }
+}
+
+async function editRecipe(r) {
+  const why = window.prompt(`What was wrong with "${r.name}" before these settings? (300 characters at most)`, r.why || '');
+  if (why === null) return;
+  try {
+    await api('PATCH', `/recipes/${encodeURIComponent(r.id)}`, { why: why.trim().slice(0, 300) });
+    r.why = why.trim().slice(0, 300);
+    renderRecipes();
+  } catch (e) {
+    status(e.message, true);
+  }
+}
+
+async function removeRecipe(r) {
+  if (!window.confirm(`Remove the recipe for "${r.name}" from the library? Its stars go with it.`)) return;
+  try {
+    await api('DELETE', `/recipes/${encodeURIComponent(r.id)}`);
+    recipes = recipes.filter((x) => x.id !== r.id);
+    renderRecipes();
+    renderAdmin();
+    status(`The recipe for "${r.name}" is gone.`);
+  } catch (e) {
+    status(e.message, true);
+  }
+}
+
+async function hideRecipe(r, hidden) {
+  try {
+    await api('PATCH', `/recipes/${encodeURIComponent(r.id)}`, { hidden });
+    r.hidden = hidden;
+    renderRecipes();
+    renderAdmin();
+    status(hidden ? `The recipe for "${r.name}" is hidden: only admins see it, and the app no longer gets it.` : `The recipe for "${r.name}" is back.`);
+  } catch (e) {
+    status(e.message, true);
+  }
+}
+
+// ---- Sounds or recipes ---------------------------------------------------------------------------------------
+
+function setView(v, { keepHash = false } = {}) {
+  view = v;
+  const r = v === 'recipes';
+  $('view-sounds').setAttribute('aria-selected', String(!r));
+  $('view-recipes').setAttribute('aria-selected', String(r));
+  for (const id of ['sounds-intro', 'kinds', 'sounds', 'sounds-note']) $(id).hidden = r;
+  for (const id of ['recipes-intro', 'recipe-kinds', 'recipes', 'recipes-note']) $(id).hidden = !r;
+  closeShare();
+  $('search').placeholder = r ? 'Search by plugin, program or setting' : 'Search by name, description or plugin';
+  if (!keepHash) history.replaceState(null, '', `${location.pathname}${location.search}${r ? '#recipes' : ''}`);
+  $('status').classList.remove('error');
+  status('');
+  renderAccount();
+  if (r) renderRecipes(); else render();
+}
+
+// #recipes, or #recipe=<id>: a link to one recipe, which is then shown first and outlined
+function readHash() {
+  const h = location.hash;
+  if (h.startsWith('#recipe=')) {
+    recipeTarget = h.slice('#recipe='.length).replace(/[^A-Za-z0-9]/g, '');
+    setView('recipes', { keepHash: true });
+  } else if (h === '#recipes') {
+    setView('recipes', { keepHash: true });
+  }
+}
+
 // ---- Signing in ------------------------------------------------------------------------------------------
 
 // Trades a Google ID token (or, in development, the fake JSON one) for a
@@ -620,6 +857,7 @@ async function signInWith(googleIdToken) {
     setSession({ token: s.token, uid: s.uid, name: s.name, admin: !!s.admin, banned: !!s.banned });
     closeShare();
     await loadSounds(s.banned ? 'You are signed in. Sharing is turned off for your account.' : '');
+    await loadRecipes();            // with a session they say which ones are mine and how I voted
     await loadAdminData();
   } catch (e) {
     status(e.message, true);
@@ -634,6 +872,7 @@ function signOut() {
   if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
   status('');
   loadSounds();
+  loadRecipes();
 }
 
 // Google's sign-in button: their script draws it and hands back an ID token.
@@ -688,6 +927,9 @@ $('file').addEventListener('change', (ev) => chooseFile(ev.target.files[0]));
 $('name').addEventListener('input', updateCounts);
 $('about').addEventListener('input', updateCounts);
 $('search').addEventListener('input', (ev) => { searchText = ev.target.value.trim().toLowerCase(); render(); });
+$('view-sounds').addEventListener('click', () => setView('sounds'));
+$('view-recipes').addEventListener('click', () => setView('recipes'));
+window.addEventListener('hashchange', readHash);
 $('ban-form').addEventListener('submit', (ev) => {
   ev.preventDefault();
   const uid = $('ban-uid').value.trim();
@@ -696,9 +938,12 @@ $('ban-form').addEventListener('submit', (ev) => {
 });
 
 renderKinds();
+renderRecipeKinds();
 fillKinds('Other');
 setUpGoogle();
+readHash();
 resumeSession().then(async () => {
   await loadSounds();
+  await loadRecipes();
   await loadAdminData();
 });
