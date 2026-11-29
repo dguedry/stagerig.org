@@ -19,6 +19,8 @@
 .account .who, .account .soon { color: var(--soft); font-size: 15px; }
 .account .who b { color: var(--text); font-weight: 500; }
 .account #google-button { min-height: 40px; }
+/* The same size as Google's button beside it (size large, width 200). */
+.account #email-button { box-sizing: border-box; width: 200px; height: 40px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center; }
 .dev-sign-in { display: flex; align-items: center; gap: 8px; }
 .dev-sign-in label { display: block; }
 .dev-sign-in input {

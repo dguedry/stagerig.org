@@ -971,7 +971,7 @@ function setUpGoogle() {
       callback: (response) => signInWith(response.credential),
       ux_mode: 'popup',
     });
-    google.accounts.id.renderButton($('google-button'), { theme: 'filled_black', size: 'medium', shape: 'pill', text: 'signin_with' });
+    google.accounts.id.renderButton($('google-button'), { theme: 'filled_black', size: 'large', shape: 'pill', text: 'signin_with', width: 200 });
     googleButtonDrawn = true;
     renderAccount();
   });
