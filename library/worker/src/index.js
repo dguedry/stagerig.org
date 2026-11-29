@@ -646,6 +646,9 @@ async function adminBan (request, env, uid, on) {
 // in library_state; when GitHub does not answer, the last one known is given.
 const LATEST_MINUTES = 60;
 const RELEASES = 'https://api.github.com/repos/dguedry/stagerig/releases/latest';
+const RELEASE_PAGE = 'https://github.com/dguedry/stagerig/releases/latest';
+const RELEASE_TAG = 'https://github.com/dguedry/stagerig/releases/tag/v';
+const PACKAGES = 'https://dguedry.github.io/stagerig/apt/dists/stable/main/binary-amd64/Packages';
 // The most check-ins kept in a day: well past any real count, short of what
 // a flood of made-up numbers would cost the database.
 const CHECKINS_A_DAY = 50000;
@@ -655,18 +658,41 @@ async function latestRelease (env) {
   const known = row ? JSON.parse (row.value) : null;
   if (env.DEV_LATEST) return { version: env.DEV_LATEST, url: 'https://github.com/dguedry/stagerig/releases/tag/v' + env.DEV_LATEST };
   if (known && Date.now() - Date.parse (known.fetchedAt) < LATEST_MINUTES * 60000) return known;
+  // The package repository first (GitHub Pages, no rate limit, and a version is
+  // there only once it can be installed); then GitHub's API, which often refuses
+  // Cloudflare's shared addresses; then the release page's redirect.
+  let tag = '', page = '';
   try {
-    const r = await fetch (RELEASES, { headers: { 'User-Agent': 'stagerig-library', Accept: 'application/vnd.github+json' } });
+    const r = await fetch (PACKAGES, { headers: { 'User-Agent': 'stagerig-library' } });
     if (r.ok) {
-      const g = await r.json();
-      const version = String (g.tag_name || '').replace (/^v/i, '');
-      if (/^[0-9][0-9.]{0,19}$/.test (version)) {
-        const fresh = { version, url: String (g.html_url || 'https://github.com/dguedry/stagerig/releases/latest'), fetchedAt: now() };
-        await env.DB.prepare ("INSERT OR REPLACE INTO library_state (key, value) VALUES ('latest_release', ?)").bind (JSON.stringify (fresh)).run();
-        return fresh;
-      }
+      const versions = (await r.text()).split (/\n\s*\n/)
+        .filter ((b) => /^Package: stagerig$/m.test (b))
+        .map ((b) => (/^Version: ([0-9][0-9.]{0,19})$/m.exec (b) || [])[1]).filter (Boolean);
+      const newest = versions.sort ((a, b) => { const x = a.split ('.').map (Number), y = b.split ('.').map (Number);
+        for (let i = 0; i < Math.max (x.length, y.length); ++i) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; }).pop();
+      if (newest) { tag = newest; page = RELEASE_TAG + newest; }
     }
-  } catch (e) { console.error ('GitHub did not answer', e); }
+    else console.log ('The package list said', r.status);
+  } catch (e) { console.error ('The package list did not answer', e); }
+  if (!tag) try {
+    const r = await fetch (RELEASES, { headers: { 'User-Agent': 'stagerig-library', Accept: 'application/vnd.github+json' } });
+    if (r.ok) { const g = await r.json(); tag = String (g.tag_name || ''); page = String (g.html_url || ''); }
+    else console.log ('GitHub API said', r.status);
+  } catch (e) { console.error ('GitHub API did not answer', e); }
+  if (!tag) {
+    try {
+      const r = await fetch (RELEASE_PAGE, { method: 'HEAD', redirect: 'manual', headers: { 'User-Agent': 'stagerig-library' } });
+      const to = r.headers.get ('Location') || '';
+      const m = /\/releases\/tag\/([^/?#]+)$/.exec (to);
+      if (m) { tag = decodeURIComponent (m[1]); page = to; }
+    } catch (e) { console.error ('GitHub did not answer', e); }
+  }
+  const version = tag.replace (/^v/i, '');
+  if (/^[0-9][0-9.]{0,19}$/.test (version)) {
+    const fresh = { version, url: /^https:\/\/github\.com\//.test (page) ? page : RELEASE_PAGE, fetchedAt: now() };
+    await env.DB.prepare ("INSERT OR REPLACE INTO library_state (key, value) VALUES ('latest_release', ?)").bind (JSON.stringify (fresh)).run();
+    return fresh;
+  }
   return known;
 }
 

@@ -121,9 +121,10 @@ after that account's first sign-in; `GET /v1/me` shows the uid).
 ## StageRig's update check
 
 `GET /v1/latest?v=<version>&id=<install>&os=linux&distro=<name>` → `{ version, url }`:
-the newest StageRig release and its page, as GitHub has it (asked at most once
-an hour; the last one known when GitHub does not answer; 503 when none ever
-was). StageRig asks once a day, and only when the player turned it on under
+the newest StageRig release and its page: the newest version in the apt
+repository on GitHub Pages (so only once it can be installed), else GitHub's
+API, else the release page's redirect; asked at most once an hour, the last one
+known when none answers, 503 when none ever did. StageRig asks once a day, and only when the player turned it on under
 Options. No sign-in. `id` is a random number StageRig made once for that
 computer (32 hex digits), `distro` the `ID` in its `/etc/os-release`. When all
 three look like that, the day is counted: one row per computer per day, the
