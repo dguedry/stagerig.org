@@ -89,6 +89,8 @@ time, or for a clean account.
    wrangler secret put GOOGLE_CLIENT_IDS
    wrangler secret put GOOGLE_DESKTOP_CLIENT_ID
    wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET
+   wrangler secret put GOOGLE_VSTENV_CLIENT_ID          # optional: vstenv's own Desktop client, else it uses StageRig's
+   wrangler secret put GOOGLE_VSTENV_CLIENT_SECRET      # (its id must then be in GOOGLE_CLIENT_IDS too)
    ```
 
    Do not set `DEV_FAKE_GOOGLE` live: without it the Worker only takes

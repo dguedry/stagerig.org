@@ -7,6 +7,12 @@ const KINDS = ['Pianos & Keys', 'Organs', 'Guitars', 'Bass', 'Strings', 'Woodwin
                'Brass', 'Mallets & Bells', 'Drums & Percussion', 'Synths', 'Voices', 'Other'];
 const MAX_FILE = 1024 * 1024;        // a sound is a few KB; a megabyte is a plugin state gone wrong
 const SHARES_A_DAY = 30;
+// vstenv's recipes: a knob is a short word, a value a short word. The fixed
+// menus themselves live in vstenv (recipes.py), which cleans the table again
+// when it fetches it, so a knob this does not know is still refused there.
+const RECIPE_KINDS = ['programs', 'plugins', 'installs'];
+const KNOB = /^[a-z][a-z0-9_]{0,31}$/, KNOB_VALUE = /^[a-z0-9][a-z0-9_.-]{0,31}$/;
+const ENV_KEYS = ['gpu', 'session', 'distribution', 'wine', 'dxvk', 'vstenv'];
 const SESSION_DAYS = 90;
 
 // ---- Answers -------------------------------------------------------------------
@@ -297,6 +303,158 @@ async function report (request, env, id) {
   return json ({ ok: true }, 201);
 }
 
+// ---- Recipes (vstenv) ---------------------------------------------------------------
+
+function settingsOf (v) {
+  if (!v || typeof v !== 'object' || Array.isArray (v)) throw new Fail (400, 'The settings must be an object of knob: value');
+  const out = {};
+  for (const [k, val] of Object.entries (v)) {
+    if (!KNOB.test (k)) throw new Fail (400, `"${k}" is not a setting`);
+    if (typeof val !== 'string' || !KNOB_VALUE.test (val)) throw new Fail (400, `The value of ${k} must be a short word`);
+    if (val !== 'auto') out[k] = val;                 // auto is the same as not set
+  }
+  if (!Object.keys (out).length) throw new Fail (400, 'A recipe sets at least one thing');
+  if (Object.keys (out).length > 16) throw new Fail (400, 'Too many settings for one recipe');
+  return Object.fromEntries (Object.keys (out).sort().map ((k) => [k, out[k]]));
+}
+
+function envOf (v) {
+  if (v === undefined || v === null) return {};
+  if (typeof v !== 'object' || Array.isArray (v)) throw new Fail (400, 'The environment must be an object');
+  const out = {};
+  for (const k of ENV_KEYS) if (typeof v[k] === 'string' && v[k]) out[k] = v[k].slice (0, 120);
+  return out;
+}
+
+function recipeOut (row, { admin = false, session = null, votes = new Map() } = {}) {
+  const r = { id: row.id, kind: row.kind, name: row.name, settings: JSON.parse (row.settings || '{}'), why: row.why, version: row.version,
+              env: JSON.parse (row.env || '{}'), uploaderName: row.uploader_name, createdAt: row.created_at,
+              helped: row.helped, failed: row.failed };
+  if (row.updated_at) r.updatedAt = row.updated_at;
+  if (admin) { r.hidden = !!row.hidden; r.uploaderUid = row.uploader_uid; }
+  if (session) { r.mine = row.uploader_uid === session.uid; if (votes.has (row.id)) r.vote = votes.get (row.id) ? 'helped' : 'failed'; }
+  return r;
+}
+
+async function listRecipes (request, env) {
+  const session = await sessionOf (request, env);
+  const admin = session ? await isAdmin (env, session.uid) : false;
+  const rows = (await env.DB.prepare (admin ? 'SELECT * FROM recipes ORDER BY created_at DESC LIMIT 2000'
+                                            : 'SELECT * FROM recipes WHERE hidden = 0 ORDER BY created_at DESC LIMIT 2000').all()).results;
+  let votes = new Map();
+  if (session)
+    votes = new Map ((await env.DB.prepare ('SELECT recipe_id, helped FROM recipe_votes WHERE uid = ?').bind (session.uid).all()).results.map ((v) => [v.recipe_id, !!v.helped]));
+  return json ({ recipes: rows.map ((r) => recipeOut (r, { admin, session, votes })) });
+}
+
+/* The table vstenv applies, in its recipes.json shape: for each program, plugin
+   or installer the one recipe that stands -- the most helped, minus the times it
+   did not, newest first among equals -- and none whose failures outweigh its
+   successes. A recipe is in it from the moment it is shared. */
+async function recipeTable (request, env) {
+  const rows = (await env.DB.prepare ('SELECT * FROM recipes WHERE hidden = 0 AND helped >= failed ORDER BY (helped - failed) DESC, created_at DESC').all()).results;
+  const table = { version: 1, programs: {}, plugins: {}, installs: {} };
+  for (const r of rows) {
+    if (!RECIPE_KINDS.includes (r.kind) || table[r.kind][r.name]) continue;
+    const entry = { ...JSON.parse (r.settings || '{}'), id: r.id, helped: r.helped, failed: r.failed, by: r.uploader_name };
+    if (r.why) entry.why = r.why;
+    table[r.kind][r.name] = entry;
+  }
+  return json (table, 200, { 'Cache-Control': 'public, max-age=300' });
+}
+
+async function recountRecipe (env, id) {
+  const c = await env.DB.prepare ('SELECT SUM(helped) AS h, COUNT(*) - SUM(helped) AS f FROM recipe_votes WHERE recipe_id = ?').bind (id).first();
+  await env.DB.prepare ('UPDATE recipes SET helped = ?, failed = ? WHERE id = ?').bind (c.h || 0, c.f || 0, id).run();
+  return { helped: c.h || 0, failed: c.f || 0 };
+}
+
+async function shareRecipe (request, env) {
+  const session = await needSession (request, env);
+  if (await isBanned (env, session.uid)) throw new Fail (403, 'This account cannot share');
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const kind = str (body.kind, 20, 'The kind', { required: true });
+  if (!RECIPE_KINDS.includes (kind)) throw new Fail (400, 'The kind must be programs, plugins or installs');
+  const name = str (body.name, 120, 'The name', { required: true });
+  if (name.includes ('/') || name.includes ('\\')) throw new Fail (400, 'The name is a file\'s name, not a path');
+  const settings = settingsOf (body.settings);
+  const why = str (body.why, 300, 'The sentence about it');
+  const version = str (body.version, 40, 'The version');
+  const e = envOf (body.env);
+  const settingsText = JSON.stringify (settings);
+
+  // The same recipe again, by anyone: a vote that it helped, not a second copy
+  const same = await env.DB.prepare ('SELECT id FROM recipes WHERE kind = ? AND name = ? AND settings = ? AND hidden = 0 ORDER BY created_at LIMIT 1').bind (kind, name, settingsText).first();
+  if (same) {
+    await env.DB.prepare ('INSERT OR REPLACE INTO recipe_votes (uid, recipe_id, helped, env, created_at) VALUES (?,?,1,?,?)').bind (session.uid, same.id, JSON.stringify (e), now()).run();
+    const counts = await recountRecipe (env, same.id);
+    return json ({ id: same.id, same: true, ...counts });
+  }
+  const since = new Date (Date.now() - 86400000).toISOString();
+  const today = await env.DB.prepare ('SELECT COUNT(*) AS n FROM recipes WHERE uploader_uid = ? AND created_at > ?').bind (session.uid, since).first();
+  if (today.n >= SHARES_A_DAY) throw new Fail (429, `That is ${SHARES_A_DAY} recipes in a day: share the rest tomorrow`);
+  const id = randomId();
+  const t = now();
+  await env.DB.batch ([
+    env.DB.prepare ('INSERT INTO recipes (id, kind, name, settings, why, version, env, uploader_uid, uploader_name, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .bind (id, kind, name, settingsText, why, version, JSON.stringify (e), session.uid, session.name, t),
+    env.DB.prepare ('INSERT INTO recipe_votes (uid, recipe_id, helped, env, created_at) VALUES (?,?,1,?,?)').bind (session.uid, id, JSON.stringify (e), t),
+  ]);
+  return json ({ id, same: false, helped: 1, failed: 0 }, 201);
+}
+
+async function voteRecipe (request, env, id, on) {
+  const session = await needSession (request, env);
+  const row = await env.DB.prepare ('SELECT id FROM recipes WHERE id = ? AND hidden = 0').bind (id).first();
+  if (!row) throw new Fail (404, 'There is no such recipe');
+  if (on) {
+    const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+    if (typeof body.helped !== 'boolean') throw new Fail (400, 'Say whether it helped: true or false');
+    await env.DB.prepare ('INSERT OR REPLACE INTO recipe_votes (uid, recipe_id, helped, env, created_at) VALUES (?,?,?,?,?)')
+      .bind (session.uid, id, body.helped ? 1 : 0, JSON.stringify (envOf (body.env)), now()).run();
+  }
+  else await env.DB.prepare ('DELETE FROM recipe_votes WHERE uid = ? AND recipe_id = ?').bind (session.uid, id).run();
+  return json (await recountRecipe (env, id));
+}
+
+async function editRecipe (request, env, id) {
+  const session = await needSession (request, env);
+  const row = await env.DB.prepare ('SELECT uploader_uid FROM recipes WHERE id = ?').bind (id).first();
+  if (!row) throw new Fail (404, 'There is no such recipe');
+  const admin = await isAdmin (env, session.uid);
+  if (row.uploader_uid !== session.uid && !admin) throw new Fail (403, 'Only whoever shared it can change it');
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const sets = [], args = [];
+  if (body.why !== undefined) { sets.push ('why = ?'); args.push (str (body.why, 300, 'The sentence about it')); }
+  if (body.version !== undefined) { sets.push ('version = ?'); args.push (str (body.version, 40, 'The version')); }
+  if (body.hidden !== undefined) { if (!admin) throw new Fail (403, 'Only the library\'s keepers can hide a recipe'); sets.push ('hidden = ?'); args.push (body.hidden ? 1 : 0); }
+  if (!sets.length) throw new Fail (400, 'Nothing to change');
+  sets.push ('updated_at = ?'); args.push (now());
+  await env.DB.prepare (`UPDATE recipes SET ${sets.join (', ')} WHERE id = ?`).bind (...args, id).run();
+  return json ({ ok: true });
+}
+
+async function deleteRecipe (request, env, id) {
+  const session = await needSession (request, env);
+  const row = await env.DB.prepare ('SELECT uploader_uid FROM recipes WHERE id = ?').bind (id).first();
+  if (!row) throw new Fail (404, 'There is no such recipe');
+  if (row.uploader_uid !== session.uid && !(await isAdmin (env, session.uid))) throw new Fail (403, 'Only whoever shared it can remove it');
+  await env.DB.batch ([ env.DB.prepare ('DELETE FROM recipes WHERE id = ?').bind (id),
+                        env.DB.prepare ('DELETE FROM recipe_votes WHERE recipe_id = ?').bind (id),
+                        env.DB.prepare ('DELETE FROM reports WHERE recipe_id = ?').bind (id) ]);
+  return json ({ ok: true });
+}
+
+async function reportRecipe (request, env, id) {
+  const session = await needSession (request, env);
+  const row = await env.DB.prepare ('SELECT id FROM recipes WHERE id = ? AND hidden = 0').bind (id).first();
+  if (!row) throw new Fail (404, 'There is no such recipe');
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const reason = str (body.reason, 300, 'The reason', { required: true });
+  await env.DB.prepare ('INSERT INTO reports (id, sound_id, recipe_id, uid, reason, created_at) VALUES (?,?,?,?,?,?)').bind (randomId(), '', id, session.uid, reason, now()).run();
+  return json ({ ok: true }, 201);
+}
+
 // ---- Sessions and admins --------------------------------------------------------
 
 /** StageRig signs in through the system browser and gets an authorization code
@@ -307,10 +465,14 @@ async function report (request, env, id) {
 async function idTokenFromCode (env, body) {
   const { googleCode, codeVerifier, redirectUri } = body;
   if ([googleCode, codeVerifier, redirectUri].some ((x) => typeof x !== 'string' || !x)) throw new Fail (400, 'The Google sign-in is incomplete');
-  if (!/^http:\/\/127\.0\.0\.1:\d+\/?$/.test (redirectUri)) throw new Fail (400, 'The sign-in did not come from StageRig');
-  if (!env.GOOGLE_DESKTOP_CLIENT_ID || !env.GOOGLE_DESKTOP_CLIENT_SECRET) throw new Fail (400, 'Signing in from StageRig is not set up on this library');
+  if (!/^http:\/\/127\.0\.0\.1:\d+\/?$/.test (redirectUri)) throw new Fail (400, 'The sign-in did not come from the app');
+  // vstenv signs in the same way; its own Desktop client when one is set up (GOOGLE_VSTENV_*), else StageRig's
+  const vstenv = body.client === 'vstenv' && env.GOOGLE_VSTENV_CLIENT_ID && env.GOOGLE_VSTENV_CLIENT_SECRET;
+  const clientId = vstenv ? env.GOOGLE_VSTENV_CLIENT_ID : env.GOOGLE_DESKTOP_CLIENT_ID;
+  const clientSecret = vstenv ? env.GOOGLE_VSTENV_CLIENT_SECRET : env.GOOGLE_DESKTOP_CLIENT_SECRET;
+  if (!clientId || !clientSecret) throw new Fail (400, 'Signing in from the app is not set up on this library');
   const form = new URLSearchParams ({ code: googleCode, code_verifier: codeVerifier, redirect_uri: redirectUri, grant_type: 'authorization_code',
-                                      client_id: env.GOOGLE_DESKTOP_CLIENT_ID, client_secret: env.GOOGLE_DESKTOP_CLIENT_SECRET });
+                                      client_id: clientId, client_secret: clientSecret });
   const r = await fetch ('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form });
   const data = await r.json().catch (() => ({}));
   if (!r.ok || typeof data.id_token !== 'string') throw new Fail (401, 'Google would not finish the sign-in' + (data.error ? ` (${data.error})` : '') + ': try again');
@@ -334,8 +496,10 @@ async function me (request, env) {
 
 async function adminReports (request, env) {
   await needAdmin (request, env);
-  const rows = (await env.DB.prepare ('SELECT r.id, r.sound_id, s.name AS sound_name, r.uid, r.reason, r.created_at FROM reports r LEFT JOIN sounds s ON s.id = r.sound_id ORDER BY r.created_at DESC LIMIT 500').all()).results;
-  return json ({ reports: rows.map ((r) => ({ id: r.id, soundId: r.sound_id, soundName: r.sound_name || '(removed)', uid: r.uid, reason: r.reason, createdAt: r.created_at })) });
+  const rows = (await env.DB.prepare ('SELECT r.id, r.sound_id, r.recipe_id, s.name AS sound_name, c.name AS recipe_name, r.uid, r.reason, r.created_at FROM reports r LEFT JOIN sounds s ON s.id = r.sound_id LEFT JOIN recipes c ON c.id = r.recipe_id ORDER BY r.created_at DESC LIMIT 500').all()).results;
+  return json ({ reports: rows.map ((r) => r.recipe_id
+    ? { id: r.id, recipeId: r.recipe_id, recipeName: r.recipe_name || '(removed)', uid: r.uid, reason: r.reason, createdAt: r.created_at }
+    : { id: r.id, soundId: r.sound_id, soundName: r.sound_name || '(removed)', uid: r.uid, reason: r.reason, createdAt: r.created_at }) });
 }
 
 async function adminDismiss (request, env, id) {
@@ -373,6 +537,14 @@ const routes = [
   ['PUT',    /^\/v1\/sounds\/([A-Za-z0-9]+)\/star$/, (q, e, m) => star (q, e, m[1], true)],
   ['DELETE', /^\/v1\/sounds\/([A-Za-z0-9]+)\/star$/, (q, e, m) => star (q, e, m[1], false)],
   ['POST',   /^\/v1\/sounds\/([A-Za-z0-9]+)\/report$/, (q, e, m) => report (q, e, m[1])],
+  ['GET',    /^\/v1\/recipes$/,                      (q, e) => listRecipes (q, e)],
+  ['GET',    /^\/v1\/recipes\/table$/,                (q, e) => recipeTable (q, e)],
+  ['POST',   /^\/v1\/recipes$/,                      (q, e) => shareRecipe (q, e)],
+  ['PATCH',  /^\/v1\/recipes\/([A-Za-z0-9]+)$/,      (q, e, m) => editRecipe (q, e, m[1])],
+  ['DELETE', /^\/v1\/recipes\/([A-Za-z0-9]+)$/,      (q, e, m) => deleteRecipe (q, e, m[1])],
+  ['PUT',    /^\/v1\/recipes\/([A-Za-z0-9]+)\/vote$/, (q, e, m) => voteRecipe (q, e, m[1], true)],
+  ['DELETE', /^\/v1\/recipes\/([A-Za-z0-9]+)\/vote$/, (q, e, m) => voteRecipe (q, e, m[1], false)],
+  ['POST',   /^\/v1\/recipes\/([A-Za-z0-9]+)\/report$/, (q, e, m) => reportRecipe (q, e, m[1])],
   ['POST',   /^\/v1\/session$/,                      (q, e) => makeSessionCall (q, e)],
   ['GET',    /^\/v1\/me$/,                           (q, e) => me (q, e)],
   ['GET',    /^\/v1\/admin\/reports$/,               (q, e) => adminReports (q, e)],

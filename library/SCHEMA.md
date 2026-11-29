@@ -87,7 +87,50 @@ Admins are rows of the `admins` table, put there by hand once
 (`wrangler d1 execute stagerig-library --command "INSERT INTO admins VALUES ('<uid>')"`
 after that account's first sign-in; `GET /v1/me` shows the uid).
 
+## Recipes (vstenv)
+
+[VST Environment](https://github.com/dguedry/vstenv) shares its recipes here
+too: the few settings, from its fixed menus, that made a Windows program,
+plugin or installer work. A recipe is published the moment it is shared;
+the people it helps, or does not, say so, and the table every app applies
+keeps the recipe that stands.
+
+| field | type | meaning |
+|---|---|---|
+| `id` | string | 20 letters and digits |
+| `kind` | string | `programs`, `plugins` or `installs` |
+| `name` | string, 1-120 | the exe, the plugin or the installer file, by name (never a path) |
+| `settings` | object | knob: value, short words both; `auto` is dropped. The Worker checks the shape only: the menus themselves are vstenv's (recipes.py), which cleans the table again when it fetches it |
+| `why` | string, 0-300 | the symptom, in the sharer's words |
+| `version` | string, 0-40 | the program's version, when known |
+| `env` | object | `gpu`, `session`, `distribution`, `wine`, `dxvk`, `vstenv`: strings, 120 at most; other keys dropped |
+| `uploaderName` | string | the sharer's first name and an initial |
+| `createdAt`, `updatedAt` | string | ISO 8601, UTC; `updatedAt` once edited |
+| `helped`, `failed` | int | how many said it helped, and did not; the sharer's own vote counts as helped |
+| `mine`, `vote` | | only when signed in: whether you shared it; `"helped"` or `"failed"` when you voted |
+| `hidden`, `uploaderUid` | | only for admins |
+
+| call | needs | does |
+|---|---|---|
+| `GET /v1/recipes` | – | `{ recipes: [...] }`, newest first |
+| `GET /v1/recipes/table` | – | the table vstenv applies, in its recipes.json shape: `{ version: 1, programs: {name: {...settings, id, helped, failed, by, why?}}, plugins: {...}, installs: {...} }`. For each name the one recipe that stands: the most helped minus failed, newest among equals, and none with more failures than successes. Cached for five minutes |
+| `POST /v1/recipes` | sign-in, not banned | `{ kind, name, settings, why?, version?, env? }` → `{ id, same, helped, failed }`, 201. The same kind, name and settings as a recipe already there (`same: true`, 200) counts as a vote that it helped, not a second copy. At most 30 a day each |
+| `PUT /v1/recipes/{id}/vote` | sign-in | `{ helped: true\|false, env? }`: your one vote on it (again replaces); → the counts |
+| `DELETE /v1/recipes/{id}/vote` | sign-in | takes it back |
+| `PATCH /v1/recipes/{id}` | owner, or admin | owner: `{ why?, version? }`; admin: also `{ hidden? }` |
+| `DELETE /v1/recipes/{id}` | owner, or admin | removes it, its votes and its reports |
+| `POST /v1/recipes/{id}/report` | sign-in | `{ reason }` |
+
+Reports on recipes come back from `GET /v1/admin/reports` as `{ id, recipeId, recipeName, uid, reason, createdAt }`.
+
+vstenv signs in like StageRig (`POST /v1/session` with `googleCode`), adding
+`"client": "vstenv"`: the Worker then uses vstenv's own Desktop client
+(`GOOGLE_VSTENV_CLIENT_ID` / `GOOGLE_VSTENV_CLIENT_SECRET`) when those are
+set, else StageRig's.
+
 ## Tables (D1; worker/schema.sql)
 
-`sounds`, `stars`, `reports`, `admins`, `banned` -- the fields above, in
-snake_case. `sounds.plugins` is the JSON array as text.
+`sounds`, `stars`, `reports`, `admins`, `banned`, `recipes`, `recipe_votes`
+-- the fields above, in snake_case. `sounds.plugins` is the JSON array as
+text; `recipes.settings` and `recipes.env` likewise. A report has either a
+`sound_id` or a `recipe_id`.

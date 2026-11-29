@@ -39,7 +39,7 @@ ok (bob.name === 'Bob', 'a one-word name stays as it is');
 let r = await call ('POST', '/v1/session', { body: { googleIdToken: 'not.a.token' } });
 ok (r.status === 400, 'a token that is not Google\'s is refused');
 r = await call ('POST', '/v1/session', { body: { googleCode: 'abc', codeVerifier: 'v', redirectUri: 'https://evil.example/' } });
-ok (r.status === 400 && /StageRig/.test (r.data.error), 'a sign-in code from anywhere but a loopback page is refused');
+ok (r.status === 400 && /the app/.test (r.data.error), 'a sign-in code from anywhere but a loopback page is refused');
 r = await call ('POST', '/v1/session', { body: { googleCode: 'abc', codeVerifier: 'v', redirectUri: 'http://127.0.0.1:43123' } });
 ok (r.status === 400 || r.status === 401, 'a StageRig sign-in code is tried with Google (or refused when the desktop client is not set up here)');
 r = await call ('GET', '/v1/me', { token: alice.token + 'x' });
@@ -146,6 +146,60 @@ f = await call ('GET', `/v1/sounds/${id}/file`, { raw: true });
 ok (f.status === 200 && await f.text() === soundFile2, 'the file is the new one');
 r = await call ('DELETE', `/v1/sounds/${id}/star`, { token: bob.token });
 
+// --- recipes (vstenv) ------------------------------------------------------------------
+const recipe = { kind: 'programs', name: 'Kontakt 8.exe', settings: { rendering: 'wine', wm_away: 'auto' }, why: 'blank window', version: '8.1',
+                 env: { gpu: 'AMD', session: 'wayland / KDE', vstenv: '0.1.175', secret: 'no' } };
+r = await call ('POST', '/v1/recipes', { body: recipe });
+ok (r.status === 401, 'sharing a recipe needs a sign-in');
+r = await call ('POST', '/v1/recipes', { token: alice.token, body: recipe });
+ok (r.status === 201 && /^[A-Za-z0-9]{20}$/.test (r.data.id || '') && r.data.same === false && r.data.helped === 1 && r.data.failed === 0, 'a signed-in share is in at once, with the sharer\'s own vote');
+const rid = r.data.id;
+r = await call ('POST', '/v1/recipes', { token: alice.token, body: { ...recipe, kind: 'games' } });
+ok (r.status === 400, 'a kind outside programs, plugins and installs is refused');
+r = await call ('POST', '/v1/recipes', { token: alice.token, body: { ...recipe, settings: { rendering: 'auto' } } });
+ok (r.status === 400, 'a recipe that sets nothing is refused');
+r = await call ('POST', '/v1/recipes', { token: alice.token, body: { ...recipe, settings: { 'rm -rf': 'x' } } });
+ok (r.status === 400, 'a knob that is not a word is refused');
+r = await call ('POST', '/v1/recipes', { token: alice.token, body: { ...recipe, name: '/home/x/Kontakt.exe' } });
+ok (r.status === 400, 'a name with a path is refused');
+r = await call ('POST', '/v1/recipes', { token: bob.token, body: { ...recipe, settings: { wm_away: 'auto', rendering: 'wine' }, why: 'same thing' } });
+ok (r.status === 200 && r.data.id === rid && r.data.same === true && r.data.helped === 2, 'the same recipe from someone else counts as a vote that it helped, not a copy');
+r = await call ('GET', '/v1/recipes', { token: bob.token });
+let c = r.data.recipes.find ((x) => x.id === rid);
+ok (r.status === 200 && c && c.settings.rendering === 'wine' && c.settings.wm_away === undefined && c.why === 'blank window' && c.version === '8.1'
+    && c.env.gpu === 'AMD' && c.env.secret === undefined && c.uploaderName === 'Alice B.' && c.helped === 2 && c.failed === 0 && c.mine === false && c.vote === 'helped'
+    && c.hidden === undefined, 'the listing says what was shared, cleaned, with the lister\'s vote');
+r = await call ('GET', '/v1/recipes/table', { raw: true });
+let table = await r.json();
+ok (r.status === 200 && table.programs['Kontakt 8.exe'] && table.programs['Kontakt 8.exe'].rendering === 'wine' && table.programs['Kontakt 8.exe'].id === rid
+    && table.programs['Kontakt 8.exe'].helped === 2 && table.programs['Kontakt 8.exe'].why === 'blank window' && table.plugins && table.installs
+    && (r.headers.get ('Cache-Control') || '').includes ('max-age'), 'the table has it in vstenv\'s shape, from the moment it was shared');
+const bob2 = await signIn ('bob2-' + stamp, 'Bobby Two');
+r = await call ('PUT', `/v1/recipes/${rid}/vote`, { token: bob2.token, body: { helped: false, env: { gpu: 'NVIDIA' } } });
+ok (r.status === 200 && r.data.helped === 2 && r.data.failed === 1, 'a vote that it did not help counts');
+r = await call ('PUT', `/v1/recipes/${rid}/vote`, { token: bob2.token, body: { helped: 'yes' } });
+ok (r.status === 400, 'a vote says true or false');
+r = await call ('DELETE', `/v1/recipes/${rid}/vote`, { token: bob2.token });
+ok (r.status === 200 && r.data.failed === 0, 'a vote taken back uncounts');
+// A rival recipe for the same program: the table keeps the one that helped more
+r = await call ('POST', '/v1/recipes', { token: bob.token, body: { ...recipe, settings: { rendering: 'gdi' }, why: 'controls vanish' } });
+const rid2 = r.data.id;
+r = await call ('GET', '/v1/recipes/table', { raw: true }); table = await r.json();
+ok (table.programs['Kontakt 8.exe'].id === rid, 'of two recipes for one program the table keeps the more helped');
+r = await call ('PUT', `/v1/recipes/${rid}/vote`, { token: bob2.token, body: { helped: false } });
+r = await call ('PUT', `/v1/recipes/${rid}/vote`, { token: alice.token, body: { helped: false } });
+r = await call ('PUT', `/v1/recipes/${rid}/vote`, { token: bob.token, body: { helped: false } });
+r = await call ('GET', '/v1/recipes/table', { raw: true }); table = await r.json();
+ok (table.programs['Kontakt 8.exe'].id === rid2, 'a recipe whose failures outweigh its successes leaves the table');
+r = await call ('PATCH', `/v1/recipes/${rid}`, { token: bob.token, body: { why: 'stolen' } });
+ok (r.status === 403, 'someone else cannot change a recipe');
+r = await call ('PATCH', `/v1/recipes/${rid}`, { token: alice.token, body: { why: 'window stays blank' } });
+ok (r.status === 200, 'the sharer changes the sentence');
+r = await call ('POST', `/v1/recipes/${rid}/report`, { token: bob.token, body: { reason: 'nonsense' } });
+ok (r.status === 201, 'a recipe can be reported');
+r = await call ('DELETE', `/v1/recipes/${rid}`, { token: bob.token });
+ok (r.status === 403, 'someone else cannot remove a recipe');
+
 // --- admins ---------------------------------------------------------------------------
 const admin = await signIn ('admin-1', 'Keeper');
 r = await call ('GET', '/v1/admin/reports', { token: bob.token });
@@ -167,6 +221,19 @@ if (admin.admin) {
   ok (r.status === 200, 'and shown again');
   r = await call ('DELETE', `/v1/admin/reports/${rep.id}`, { token: admin.token });
   ok (r.status === 200, 'a report is dismissed');
+  r = await call ('GET', '/v1/admin/reports', { token: admin.token });
+  const rrep = r.data.reports.find ((x) => x.recipeId === rid);
+  ok (rrep && rrep.recipeName === 'Kontakt 8.exe' && rrep.reason === 'nonsense', 'a recipe\'s report is listed with the recipe\'s name');
+  r = await call ('PATCH', `/v1/recipes/${rid}`, { token: admin.token, body: { hidden: true } });
+  ok (r.status === 200, 'an admin hides a recipe');
+  r = await call ('GET', '/v1/recipes');
+  ok (!r.data.recipes.find ((x) => x.id === rid), 'a hidden recipe is listed to nobody');
+  r = await call ('GET', '/v1/recipes', { token: admin.token });
+  ok (r.data.recipes.find ((x) => x.id === rid)?.hidden === true && r.data.recipes.find ((x) => x.id === rid)?.uploaderUid === alice.uid, 'but to an admin, marked, with the sharer\'s uid');
+  r = await call ('DELETE', `/v1/recipes/${rid}`, { token: admin.token });
+  ok (r.status === 200, 'an admin removes a recipe');
+  r = await call ('DELETE', `/v1/recipes/${rid2}`, { token: bob.token });
+  ok (r.status === 200, 'the sharer removes their own');
   r = await call ('PUT', `/v1/admin/banned/${bob.uid}`, { token: admin.token, body: { reason: 'spam' } });
   ok (r.status === 200, 'an admin bans a player');
   r = await call ('POST', '/v1/sounds', { token: bob.token, body: entry });
