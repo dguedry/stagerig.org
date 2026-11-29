@@ -160,6 +160,15 @@ time, or for a clean account.
       `MAIL_FROM` is set, `GET /v1/signin` answers `email: false` and the
       page and the apps do not offer it.
 
+    If Cloudflare refuses a sign-in mail for a reason that is the account's
+    (the plan allows only verified addresses, the domain is not ready, the
+    day's quota is spent), the person is told to use Google, and the email
+    sign-in is hidden for ten minutes (`library_state`, `0005_library_state.sql`)
+    and offered again after, so it comes back by itself once the account can
+    send. `wrangler email sending send --to plan-check@example.org ...` shows
+    whether it can: example.org accepts no mail, and a plan that allows only
+    verified addresses answers `recipient_plan_restricted`.
+
     Locally, `wrangler dev --var DEV_FAKE_MAIL:1` sends nothing and returns
     the code in the answer (what `test.mjs` and the page's `?dev` mode use);
     with `--var "MAIL_FROM:..."` instead, wrangler writes the mail to a file

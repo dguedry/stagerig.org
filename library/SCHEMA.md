@@ -84,7 +84,9 @@ The address is used once, to send the mail, and is not stored: the player's
 the same address is always the same player, and a Google sign-in with that
 address is a different one. At most 3 codes per address in fifteen minutes
 and 10 a day, 10 an hour from one sender, 1000 a day in all (429 with a
-sentence). In development (`DEV_FAKE_MAIL=1`) nothing is sent and the answer
+sentence). When the library cannot send for a reason of its own, step 2 answers 503
+and `GET /v1/signin` says `email: false` for ten minutes. In development
+(`DEV_FAKE_MAIL=1`) nothing is sent and the answer
 to step 2 also carries `devCode`.
 
 ## Calls

@@ -12,6 +12,8 @@ routes = [{ pattern = "library.stagerig.org", custom_domain = true }]
 # Where the page lives. Development adds localhost on its own.
 [vars]
 ALLOWED_ORIGINS = "https://stagerig.org,https://www.stagerig.org"
+# Who sign-in mails are from (an address on stagerig.org, onboarded for sending).
+MAIL_FROM = "StageRig library <signin@stagerig.org>"
 
 # Sign-in codes by email (Cloudflare Email Service). The binding alone sends
 # nothing: signing in by email is offered only once MAIL_FROM is set under

@@ -496,16 +496,31 @@ async function idTokenFromCode (env, body) {
    (or the mail's link opened, which carries both), so a link clicked by a mail
    scanner signs nobody in anywhere else. */
 
-function emailReady (env) { return !!(env.DEV_FAKE_MAIL || (env.EMAIL && env.MAIL_FROM)); }
+function emailConfigured (env) { return !!(env.DEV_FAKE_MAIL || (env.EMAIL && env.MAIL_FROM)); }
+
+// When Cloudflare refuses to send a sign-in mail for a reason that is the
+// account's, not the address's (the plan allows only verified addresses, the
+// sending domain is not ready), the email sign-in is hidden for a while and
+// offered again after, so it heals by itself once the account can send.
+const MAIL_PAUSE_MINUTES = 10;
+const ACCOUNT_MAIL_ERRORS = /PLAN_RESTRICTED|RECIPIENT_NOT_ALLOWED|SENDER_NOT_VERIFIED|SENDER_DOMAIN_NOT_AVAILABLE|EMAIL_SENDING_NOT_READY|DAILY_LIMIT_EXCEEDED/i;
+
+async function mailPausedUntil (env) {
+  const row = await env.DB.prepare ("SELECT value FROM library_state WHERE key = 'mail_paused_until'").first().catch (() => null);
+  return row && Date.parse (row.value) > Date.now() ? row.value : '';
+}
+
+async function emailReady (env) { return emailConfigured (env) && !(await mailPausedUntil (env)); }
 
 async function keyed (env, what) { return b64url.encode (await hmac (env, what)); }
 
 async function emailUid (env, address) { return 'e' + (await keyed (env, 'email:' + address)).slice (0, 31); }
 
-function signInWays (request, env) { return json ({ google: true, email: emailReady (env) }); }
+async function signInWays (request, env) { return json ({ google: true, email: await emailReady (env) }); }
 
 async function askEmailCode (request, env) {
-  if (!emailReady (env)) throw new Fail (400, 'Signing in by email is not set up on this library');
+  if (!emailConfigured (env)) throw new Fail (400, 'Signing in by email is not set up on this library');
+  if (await mailPausedUntil (env)) throw new Fail (503, 'Signing in by email is not available right now: sign in with Google, or try again later');
   const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
   const address = str (body.email, 254, 'The email address', { required: true }).toLowerCase();
   if (!/^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;.]{2,}$/.test (address)) throw new Fail (400, 'That does not look like an email address');
@@ -541,6 +556,11 @@ async function askEmailCode (request, env) {
     catch (e) {
       console.error ('sign-in mail failed:', e && e.code, e && e.message);
       await env.DB.prepare ('DELETE FROM email_logins WHERE id = ?').bind (id).run();
+      if (ACCOUNT_MAIL_ERRORS.test (`${e && e.code} ${e && e.message}`)) {
+        const until = new Date (Date.now() + MAIL_PAUSE_MINUTES * 60000).toISOString();
+        await env.DB.prepare ("INSERT OR REPLACE INTO library_state (key, value) VALUES ('mail_paused_until', ?)").bind (until).run();
+        throw new Fail (503, 'Signing in by email is not available right now: sign in with Google, or try again later');
+      }
       throw new Fail (502, 'The sign-in mail could not be sent: check the address, or try again in a little while');
     }
   }
