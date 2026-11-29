@@ -165,7 +165,8 @@
       <h3>A crash takes down one plugin, not the show</h3>
       <p>Every plugin runs in its own process and restarts itself with its
         state. A watchman restarts StageRig itself, back on the same song, and
-        a pre-show check lists anything that could go wrong first.</p>
+        a pre-show check lists anything that could go wrong first. More
+        below, under <em>On stage</em>.</p>
     </li>
     <li>
       <h3>Songs, set lists and backing tracks</h3>
@@ -216,6 +217,63 @@
       <figcaption>The set list on the tablet.</figcaption>
     </figure>
   </div>
+
+  <div class="intro">
+    <p class="eyebrow">On stage</p>
+    <h2>Built so that no one failure stops the sound</h2>
+    <p class="lede">The live hosts keyboard players buy run every plugin
+      inside their own process: when one plugin crashes, the show crashes with
+      it, and their makers say so (<a href="https://gigperformer.freshdesk.com/support/solutions/articles/47001237740-a-plugin-crashed-gig-performer-how-to-find-out-which-one">Gig
+      Performer</a>, <a href="https://community.cantabilesoftware.com/t/cantabile-4-alpha-available/7280/186">Cantabile</a>).
+      StageRig was built the other way round, and then tested by pulling the
+      plugs. Each line below is something that goes wrong on a stage, and what
+      happens next.</p>
+  </div>
+
+  <ul class="features">
+    <li>
+      <h3>A plugin crashes</h3>
+      <p>It runs in its own process, so it takes only itself down. It is
+        started again at once with its saved state, on the program it was in,
+        and nothing else stops. Three crashes in a minute and it is left off
+        rather than restarted for ever.</p>
+    </li>
+    <li>
+      <h3>A plugin hangs, or runs late</h3>
+      <p>Five seconds without audio and it is stopped and restarted. A plugin
+        that misses its deadline is silent for that one block while the rest
+        of the rig plays on, instead of a click through every speaker, and
+        the note-offs it missed reach it with its next block.</p>
+    </li>
+    <li>
+      <h3>A plugin sends out garbage</h3>
+      <p>Every output passes a safety guard on its way to the interface: a
+        sample that is not a number becomes silence, and anything over full
+        scale is turned down at once and let go over a tenth of a second.
+        Below full scale it never touches the sound.</p>
+    </li>
+    <li>
+      <h3>StageRig itself stops</h3>
+      <p>A watchman starts it again within a second, on the same song, scene
+        and programs, at the same tempo, and the status bar says it happened.
+        A freeze with the sound still playing is left alone until the song
+        ends.</p>
+    </li>
+    <li>
+      <h3>A keyboard drops out</h3>
+      <p>Unplugged, switched off, or a USB hiccup: every note and pedal it held
+        is let go at once, and when it comes back it is picked up by name,
+        whatever port the computer gives it, knobs, screens and lights
+        included.</p>
+    </li>
+    <li>
+      <h3>The interface drops out</h3>
+      <p>Power lost, a USB keyboard's own audio switched off and on, the sound
+        system restarting: StageRig reconnects within about two seconds, inputs
+        included, and never saves a stand-in device over your choice. A stuck
+        input is left out so the output plays on.</p>
+    </li>
+  </ul>
 
   <div class="get">
     <div>
