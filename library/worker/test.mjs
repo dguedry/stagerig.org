@@ -2,7 +2,7 @@
 // (DEV_FAKE_GOOGLE=1 in .dev.vars, so sign-ins are plain JSON):
 //
 //   wrangler d1 migrations apply stagerig-library --local
-//   wrangler dev            (in another terminal)
+//   wrangler dev --var DEV_FAKE_MAIL:1     (in another terminal; the variable is for the email sign-in checks)
 //   node test.mjs
 //
 // Admin checks need the test admin in the local database first:
@@ -255,6 +255,51 @@ r = await call ('GET', '/v1/sounds');
 ok (!r.data.sounds.find ((x) => x.id === id), 'and it is gone');
 f = await call ('GET', `/v1/sounds/${id}/file`, { raw: true });
 ok (f.status === 404, 'file and all');
+
+// --- signing in with a code sent by email --------------------------------------------
+// Needs DEV_FAKE_MAIL=1 (wrangler dev --var DEV_FAKE_MAIL:1, or .dev.vars): the code then comes back in the answer.
+r = await call ('GET', '/v1/signin');
+ok (r.status === 200 && r.data.google === true && typeof r.data.email === 'boolean', 'the library says which sign-ins it offers');
+if (r.data.email) {
+  const address = `Carol.${stamp}@Example.org`;
+  r = await call ('POST', '/v1/session/email', { body: { email: 'not an address' } });
+  ok (r.status === 400, 'something that is not an address is refused');
+  r = await call ('POST', '/v1/session/email', { body: { email: address, name: 'Carol Diaz' } });
+  ok (r.status === 202 && r.data.request && r.data.minutes === 15, 'asking for a code gives a request to keep');
+  if (r.data.devCode) {
+    const first = r.data;
+    const wrong = first.devCode === '000000' ? '111111' : '000000';
+    r = await call ('POST', '/v1/session', { body: { emailRequest: first.request, emailCode: wrong } });
+    ok (r.status === 401, 'a wrong code is refused');
+    r = await call ('POST', '/v1/session', { body: { emailRequest: first.request, emailCode: ` ${first.devCode.slice (0, 3)} ${first.devCode.slice (3)} ` } });
+    const carol = r.data;
+    ok (r.status === 200 && carol.token && /^e[A-Za-z0-9_-]{31}$/.test (carol.uid) && carol.name === 'Carol D.' && !JSON.stringify (carol).toLowerCase().includes ('example.org'),
+        'the right code signs in: a session, a uid that is not the address, the name as first name and initial');
+    r = await call ('GET', '/v1/me', { token: carol.token });
+    ok (r.status === 200 && r.data.uid === carol.uid, 'and the session is one like any other');
+    r = await call ('POST', '/v1/session', { body: { emailRequest: first.request, emailCode: first.devCode } });
+    ok (r.status === 401, 'a code works once');
+    r = await call ('POST', '/v1/session/email', { body: { email: address.toLowerCase(), name: 'Someone Else' } });
+    const again = await call ('POST', '/v1/session', { body: { emailRequest: r.data.request, emailCode: r.data.devCode } });
+    ok (again.data.uid === carol.uid && again.data.name === 'Carol D.', 'the same address, however it is capitalised, is the same player and keeps their name');
+    r = await call ('POST', '/v1/session/email', { body: { email: `tries.${stamp}@example.org` } });
+    const tries = r.data;
+    for (let i = 0; i < 5; ++i) await call ('POST', '/v1/session', { body: { emailRequest: tries.request, emailCode: tries.devCode === '999999' ? '111111' : '999999' } });
+    r = await call ('POST', '/v1/session', { body: { emailRequest: tries.request, emailCode: tries.devCode } });
+    ok (r.status === 401, 'five wrong codes spend the request, even for the right one after');
+    r = await call ('POST', '/v1/session', { body: { emailRequest: tries.request.slice (0, -1) + 'x', emailCode: '123456' } });
+    ok (r.status === 401, 'a request that never was is refused');
+    const many = `many.${stamp}@example.org`;
+    let last;
+    for (let i = 0; i < 4; ++i) last = await call ('POST', '/v1/session/email', { body: { email: many } });
+    ok (last.status === 429 && last.data.error, 'a fourth code for one address within the quarter hour is refused');
+    r = await call ('POST', '/v1/recipes', { token: carol.token, body: { kind: 'plugins', name: `Mail ${stamp}.vst3`, settings: { hide_wine: 'on' } } });
+    ok (r.status === 201, 'a player signed in by email shares like anyone');
+    await call ('DELETE', `/v1/recipes/${r.data.id}`, { token: carol.token });
+  }
+  else console.log ('  (the code checks need DEV_FAKE_MAIL=1: skipped)');
+}
+else console.log ('  (signing in by email is not set up here: skipped)');
 
 // --- the rest ----------------------------------------------------------------------
 r = await call ('GET', '/v1/nothing');

@@ -17,7 +17,7 @@
 <link rel="apple-touch-icon" href="assets/img/icon-256.png">
 <link rel="preload" href="assets/fonts/montserrat.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css?v=5">
-<link rel="stylesheet" href="library.css?v=3">
+<link rel="stylesheet" href="library.css?v=4">
 </head>
 <body>
 
@@ -75,12 +75,47 @@
           <input type="text" id="dev-uid" value="alice-1" size="9" autocomplete="off"></label>
         <button class="button small" type="submit">Sign in as test player</button>
       </form>
+      <button class="button small" type="button" id="email-button" hidden>Sign in with email</button>
       <span class="soon" id="soon" hidden>Signing in to share and star opens soon.</span>
       <span class="who" id="who" hidden></span>
       <button class="button primary small" type="button" id="share-button" hidden>Share a sound</button>
       <button class="button small" type="button" id="sign-out" hidden>Sign out</button>
     </div>
   </div>
+
+  <section class="share-panel" id="email-panel" hidden aria-labelledby="email-title">
+    <div>
+      <h3 id="email-title">Sign in with email</h3>
+      <p>No Google account needed. The library sends a six-digit code to your
+        address; type it here and you are signed in. The address is used to
+        send that one mail and is not kept.</p>
+    </div>
+    <form id="email-form" class="share-form" novalidate>
+      <div id="email-step-1">
+        <label>
+          <span>Your email address</span>
+          <input type="text" id="email-address" inputmode="email" autocomplete="email" maxlength="254" placeholder="you@example.org">
+        </label>
+        <label>
+          <span>Name to show on what you share <small>(the first time)</small></span>
+          <input type="text" id="email-name" autocomplete="name" maxlength="60" placeholder="Shown as a first name and an initial">
+        </label>
+      </div>
+      <div id="email-step-2" hidden>
+        <p class="plugins-line" id="email-sent"></p>
+        <label>
+          <span>The six-digit code</span>
+          <input type="text" id="email-code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="123456">
+        </label>
+      </div>
+      <p class="form-error" id="email-error" role="alert" hidden></p>
+      <p class="form-actions">
+        <button class="button primary" type="submit" id="email-submit">Send me a code</button>
+        <button class="button" type="button" id="email-again" hidden>Use another address</button>
+        <button class="button" type="button" id="email-cancel">Cancel</button>
+      </p>
+    </form>
+  </section>
 
   <div class="tabs kinds" role="tablist" aria-label="Kind of sound" id="kinds"></div>
   <div class="tabs kinds" role="tablist" aria-label="Kind of recipe" id="recipe-kinds" hidden></div>
@@ -180,6 +215,6 @@
     to their makers, and none of these projects is affiliated with them.</p>
 </footer>
 
-<script type="module" src="library.js?v=3"></script>
+<script type="module" src="library.js?v=4"></script>
 </body>
 </html>

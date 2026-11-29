@@ -14,6 +14,11 @@ const RECIPE_KINDS = ['programs', 'plugins', 'installs'];
 const KNOB = /^[a-z][a-z0-9_]{0,31}$/, KNOB_VALUE = /^[a-z0-9][a-z0-9_.-]{0,31}$/;
 const ENV_KEYS = ['gpu', 'session', 'distribution', 'wine', 'dxvk', 'vstenv'];
 const SESSION_DAYS = 90;
+// Signing in with a code sent by email: how long a code lasts, how many wrong
+// guesses it survives, and how many codes one address, one sender and the whole
+// library may ask for (the last protects the mail quota).
+const CODE_MINUTES = 15, CODE_TRIES = 5;
+const CODES_PER_ADDRESS = 3, CODES_PER_ADDRESS_A_DAY = 10, CODES_PER_SENDER_AN_HOUR = 10, CODES_A_DAY = 1000;
 
 // ---- Answers -------------------------------------------------------------------
 
@@ -481,8 +486,96 @@ async function idTokenFromCode (env, body) {
   return data.id_token;
 }
 
+// ---- Signing in with a code sent by email ----------------------------------------
+
+/* For people without a Google account. The client asks for a code for an
+   address (POST /v1/session/email), the library mails six digits, and the
+   client trades the request and the digits for a session (POST /v1/session).
+   The address is used once, to send the mail, and is not kept: the player is
+   a keyed hash of it. The code has to be typed where the sign-in was asked for
+   (or the mail's link opened, which carries both), so a link clicked by a mail
+   scanner signs nobody in anywhere else. */
+
+function emailReady (env) { return !!(env.DEV_FAKE_MAIL || (env.EMAIL && env.MAIL_FROM)); }
+
+async function keyed (env, what) { return b64url.encode (await hmac (env, what)); }
+
+async function emailUid (env, address) { return 'e' + (await keyed (env, 'email:' + address)).slice (0, 31); }
+
+function signInWays (request, env) { return json ({ google: true, email: emailReady (env) }); }
+
+async function askEmailCode (request, env) {
+  if (!emailReady (env)) throw new Fail (400, 'Signing in by email is not set up on this library');
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const address = str (body.email, 254, 'The email address', { required: true }).toLowerCase();
+  if (!/^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;.]{2,}$/.test (address)) throw new Fail (400, 'That does not look like an email address');
+  const name = str (body.name, 60, 'The name');
+  const uid = await emailUid (env, address);
+  const sender = await keyed (env, 'ip:' + (request.headers.get ('CF-Connecting-IP') || ''));
+  const t = Date.now(), ago = (ms) => new Date (t - ms).toISOString();
+
+  await env.DB.prepare ('DELETE FROM email_logins WHERE created_at < ?').bind (ago (86400000)).run();
+  const n = async (sql, ...args) => (await env.DB.prepare (sql).bind (...args).first()).n;
+  if (await n ('SELECT COUNT(*) AS n FROM email_logins WHERE uid = ? AND created_at > ?', uid, ago (CODE_MINUTES * 60000)) >= CODES_PER_ADDRESS
+      || await n ('SELECT COUNT(*) AS n FROM email_logins WHERE uid = ?', uid) >= CODES_PER_ADDRESS_A_DAY)
+    throw new Fail (429, 'That address has been sent several codes already: use the newest one, or try again later');
+  if (await n ('SELECT COUNT(*) AS n FROM email_logins WHERE ip_hash = ? AND created_at > ?', sender, ago (3600000)) >= CODES_PER_SENDER_AN_HOUR)
+    throw new Fail (429, 'Too many sign-ins from here in an hour: try again later');
+  if (await n ('SELECT COUNT(*) AS n FROM email_logins') >= CODES_A_DAY)
+    throw new Fail (429, 'The library has sent all the sign-in mail it can today: use Google, or try again tomorrow');
+
+  const id = randomId (24);
+  const code = String (crypto.getRandomValues (new Uint32Array (1))[0] % 1000000).padStart (6, '0');
+  await env.DB.prepare ('INSERT INTO email_logins (id, uid, name, code_hash, ip_hash, created_at) VALUES (?,?,?,?,?,?)')
+    .bind (id, uid, name, await keyed (env, `code:${id}:${code}`), sender, now()).run();
+
+  if (!env.DEV_FAKE_MAIL) {
+    const link = `${env.PAGE_URL || 'https://stagerig.org/library.html'}#signin=${id}.${code}`;
+    try {
+      await env.EMAIL.send ({
+        to: address, from: env.MAIL_FROM, subject: `${code} is your StageRig library sign-in code`,
+        text: `Your sign-in code for the StageRig library is ${code}\n\nType it where you asked to sign in (StageRig, VST Environment or the library page). It works once, for ${CODE_MINUTES} minutes.\n\nOn the library page you can open this link instead:\n${link}\n\nIf you did not ask to sign in, ignore this mail: nothing happens without the code.\n`,
+        html: `<p>Your sign-in code for the StageRig library is</p><p style="font-size:28px;letter-spacing:4px"><b>${code}</b></p><p>Type it where you asked to sign in (StageRig, VST Environment or the library page). It works once, for ${CODE_MINUTES} minutes.</p><p>On the library page you can <a href="${link}">open this link</a> instead.</p><p>If you did not ask to sign in, ignore this mail: nothing happens without the code.</p>`,
+      });
+    }
+    catch (e) {
+      console.error ('sign-in mail failed:', e && e.code, e && e.message);
+      await env.DB.prepare ('DELETE FROM email_logins WHERE id = ?').bind (id).run();
+      throw new Fail (502, 'The sign-in mail could not be sent: check the address, or try again in a little while');
+    }
+  }
+  const out = { request: id, minutes: CODE_MINUTES };
+  if (env.DEV_FAKE_MAIL) out.devCode = code;          // development only: there is no mail to read
+  return json (out, 202);
+}
+
+/** The session for a request and the six digits its mail carried. */
+async function whoFromEmailCode (env, body) {
+  const id = str (body.emailRequest, 40, 'The sign-in request', { required: true });
+  const code = str (body.emailCode, 12, 'The code', { required: true }).replace (/\s+/g, '');
+  const row = await env.DB.prepare ('SELECT * FROM email_logins WHERE id = ?').bind (id).first();
+  if (!row || Date.parse (row.created_at) < Date.now() - CODE_MINUTES * 60000) throw new Fail (401, 'That code has run out: ask for a new one');
+  if (row.attempts >= CODE_TRIES) throw new Fail (401, 'Too many wrong codes: ask for a new one');
+  const want = await keyed (env, `code:${id}:${code}`);
+  if (want.length !== row.code_hash.length || !timingSafeEqual (want, row.code_hash)) {
+    await env.DB.prepare ('UPDATE email_logins SET attempts = attempts + 1 WHERE id = ?').bind (id).run();
+    throw new Fail (401, 'That is not the code in the mail: check it and try again');
+  }
+  await env.DB.prepare ('DELETE FROM email_logins WHERE id = ?').bind (id).run();        // a code works once
+  let user = await env.DB.prepare ('SELECT name FROM email_users WHERE uid = ?').bind (row.uid).first();
+  if (!user) {
+    user = { name: shortName (row.name) };
+    await env.DB.prepare ('INSERT OR IGNORE INTO email_users (uid, name, created_at) VALUES (?,?,?)').bind (row.uid, user.name, now()).run();
+  }
+  return { sub: row.uid, name: user.name };
+}
+
 async function makeSessionCall (request, env) {
   const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  if (body.emailRequest !== undefined) {
+    const who = await whoFromEmailCode (env, body);
+    return json ({ token: await makeSession (env, who.sub, who.name), uid: who.sub, name: who.name, admin: await isAdmin (env, who.sub), banned: await isBanned (env, who.sub) });
+  }
   let idToken = body.googleIdToken;
   if (body.googleCode !== undefined) idToken = await idTokenFromCode (env, body);
   else if (typeof idToken !== 'string' || !idToken) throw new Fail (400, 'The Google sign-in is missing');
@@ -548,6 +641,8 @@ const routes = [
   ['DELETE', /^\/v1\/recipes\/([A-Za-z0-9]+)\/vote$/, (q, e, m) => voteRecipe (q, e, m[1], false)],
   ['POST',   /^\/v1\/recipes\/([A-Za-z0-9]+)\/report$/, (q, e, m) => reportRecipe (q, e, m[1])],
   ['POST',   /^\/v1\/session$/,                      (q, e) => makeSessionCall (q, e)],
+  ['GET',    /^\/v1\/signin$/,                       (q, e) => signInWays (q, e)],
+  ['POST',   /^\/v1\/session\/email$/,               (q, e) => askEmailCode (q, e)],
   ['GET',    /^\/v1\/me$/,                           (q, e) => me (q, e)],
   ['GET',    /^\/v1\/admin\/reports$/,               (q, e) => adminReports (q, e)],
   ['DELETE', /^\/v1\/admin\/reports\/([A-Za-z0-9]+)$/, (q, e, m) => adminDismiss (q, e, m[1])],

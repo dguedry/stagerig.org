@@ -144,3 +144,8 @@ button.button.star.on { border-color: var(--amber); color: var(--amber); }
 .sound .tally .failed { color: #7f93a8; }
 .sound.is-target { border-color: var(--amber); }
 .sound .star.on, .sound .failed-button.on { border-color: var(--amber); color: var(--white); }
+
+/* Signing in with a code sent by email */
+#email-panel { margin: 0 0 24px; }
+#email-step-1, #email-step-2 { display: grid; gap: 14px; }
+#email-code { font: 22px/1.4 var(--mono); letter-spacing: 4px; max-width: 11em; }

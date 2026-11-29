@@ -59,6 +59,34 @@ In development (`DEV_FAKE_GOOGLE=1` in the Worker's `.dev.vars`) the Google
 ID token may instead be plain JSON `{"sub":"...","name":"..."}`, so tests
 and StageRig's emulator mode sign in without Google.
 
+### With a code sent by email
+
+For people without a Google account. Every client (the page, StageRig,
+vstenv) does the same three things:
+
+1. `GET /v1/signin` → `{ "google": true, "email": true|false }`. Offer the
+   email sign-in only when `email` is true (a library that cannot send mail,
+   or an older one that answers 404, offers Google alone).
+2. `POST /v1/session/email` `{ "email": "...", "name": "..." }` → 202
+   `{ "request": "<id>", "minutes": 15 }`. The library mails six digits to the
+   address. `name` is optional and used only at that address's first sign-in,
+   shown as a first name and an initial (`A player` when none is given).
+3. `POST /v1/session` `{ "emailRequest": "<id>", "emailCode": "123456" }` →
+   the same answer as a Google sign-in. Spaces in the code are ignored.
+
+The mail also carries a link to the page, `library.html#signin=<id>.<code>`,
+which signs in there. A code works once, for fifteen minutes, and five wrong
+guesses spend its request. The code has to be typed where the sign-in was
+asked for, so a mail scanner that opens the link signs nobody in elsewhere.
+
+The address is used once, to send the mail, and is not stored: the player's
+`uid` is `e` and 31 characters of a keyed hash of the lowercased address, so
+the same address is always the same player, and a Google sign-in with that
+address is a different one. At most 3 codes per address in fifteen minutes
+and 10 a day, 10 an hour from one sender, 1000 a day in all (429 with a
+sentence). In development (`DEV_FAKE_MAIL=1`) nothing is sent and the answer
+to step 2 also carries `devCode`.
+
 ## Calls
 
 | call | needs | does |
@@ -131,7 +159,8 @@ set, else StageRig's.
 
 ## Tables (D1; worker/schema.sql)
 
-`sounds`, `stars`, `reports`, `admins`, `banned`, `recipes`, `recipe_votes`
+`sounds`, `stars`, `reports`, `admins`, `banned`, `recipes`, `recipe_votes`,
+`email_users` (uid, name), `email_logins` (a code asked for, kept a day at most)
 -- the fields above, in snake_case. `sounds.plugins` is the JSON array as
 text; `recipes.settings` and `recipes.env` likewise. A report has either a
 `sound_id` or a `recipe_id`.

@@ -38,6 +38,8 @@ let searchText = '';
 let editing = null;         // the sound the share form is changing, or null when sharing a new one
 let shareFile = null;       // { sound, plugins, text } parsed from the chosen file
 let googleButtonDrawn = false;
+let emailSignIn = false;    // whether the library offers a code by email (GET /signin)
+let emailRequest = null;    // the request a code was mailed for, while the player reads their mail
 
 // VST Environment's recipes share the page: one view or the other.
 let view = 'sounds';        // 'sounds' | 'recipes'
@@ -247,6 +249,8 @@ function renderAccount() {
   const signedIn = !!session;
   $('google-button').hidden = signedIn || !googleButtonDrawn;
   $('dev-sign-in').hidden = signedIn || !DEV;
+  $('email-button').hidden = signedIn || !emailSignIn;
+  if (signedIn) closeEmail();
   $('soon').hidden = signedIn || DEV || GOOGLE_READY;
   $('who').hidden = !signedIn;
   $('share-button').hidden = !signedIn || amBanned() || view !== 'sounds';
@@ -844,7 +848,12 @@ function setView(v, { keepHash = false } = {}) {
 // #recipes, or #recipe=<id>: a link to one recipe, which is then shown first and outlined
 function readHash() {
   const h = location.hash;
-  if (h.startsWith('#recipe=')) {
+  if (h.startsWith('#signin=')) {
+    // The link in a sign-in mail: the request and its code. Out of the address bar at once.
+    const [request, code] = h.slice('#signin='.length).split('.');
+    history.replaceState(null, '', `${location.pathname}${location.search}`);
+    if (request && code && !session) signInBy({ emailRequest: request, emailCode: code }).then((ok) => { if (ok) status('You are signed in.'); });
+  } else if (h.startsWith('#recipe=')) {
     recipeTarget = h.slice('#recipe='.length).replace(/[^A-Za-z0-9]/g, '');
     setView('recipes', { keepHash: true });
   } else if (h === '#recipes') {
@@ -856,16 +865,88 @@ function readHash() {
 
 // Trades a Google ID token (or, in development, the fake JSON one) for a
 // library session, and remembers it.
-async function signInWith(googleIdToken) {
+function signInWith(googleIdToken) {
+  return signInBy({ googleIdToken });
+}
+
+// `proof` is what the library takes for a sign-in: { googleIdToken }, or
+// { emailRequest, emailCode }. `fail` shows an error where the player is looking.
+async function signInBy(proof, fail = (text) => status(text, true)) {
   try {
-    const s = await api('POST', '/session', { googleIdToken });
+    const s = await api('POST', '/session', proof);
     setSession({ token: s.token, uid: s.uid, name: s.name, admin: !!s.admin, banned: !!s.banned });
     closeShare();
     await loadSounds(s.banned ? 'You are signed in. Sharing is turned off for your account.' : '');
     await loadRecipes();            // with a session they say which ones are mine and how I voted
     await loadAdminData();
+    return true;
   } catch (e) {
-    status(e.message, true);
+    fail(e.message);
+    return false;
+  }
+}
+
+// ---- Signing in with a code sent by email ------------------------------------------------------------------
+
+// For players without a Google account: the library mails six digits to the
+// address, and the digits typed here (or the mail's link, #signin=<request>.<code>)
+// are the sign-in. Offered only when the library says it can send mail.
+async function loadSignInWays() {
+  try { emailSignIn = !!(await api('GET', '/signin')).email; } catch (_) { emailSignIn = false; }
+  renderAccount();
+}
+
+function emailError(text) {
+  const p = $('email-error');
+  p.textContent = text || '';
+  p.hidden = !text;
+}
+
+function emailStep(two) {
+  $('email-step-1').hidden = two;
+  $('email-step-2').hidden = !two;
+  $('email-again').hidden = !two;
+  $('email-submit').textContent = two ? 'Sign in' : 'Send me a code';
+}
+
+function openEmail() {
+  emailRequest = null;
+  emailError('');
+  emailStep(false);
+  $('email-code').value = '';
+  $('email-panel').hidden = false;
+  $('email-address').focus();
+}
+
+function closeEmail() {
+  emailRequest = null;
+  $('email-panel').hidden = true;
+}
+
+async function submitEmail(ev) {
+  ev.preventDefault();
+  emailError('');
+  const form = $('email-form');
+  form.classList.add('busy');
+  try {
+    if (!emailRequest) {
+      const email = $('email-address').value.trim();
+      if (!email) return emailError('Type your email address.');
+      const r = await api('POST', '/session/email', { email, name: $('email-name').value.trim() });
+      emailRequest = r.request;
+      $('email-sent').replaceChildren('A code is on its way to ', el('b', { text: email }), `. It works once, for ${r.minutes || 15} minutes. Look in the spam folder if it does not come.`);
+      emailStep(true);
+      $('email-code').value = r.devCode || '';        // development: there is no mail to read
+      $('email-code').focus();
+    } else {
+      const code = $('email-code').value.replace(/\s+/g, '');
+      if (!code) return emailError('Type the six digits from the mail.');
+      await signInBy({ emailRequest, emailCode: code }, emailError);
+    }
+  } catch (e) {
+    emailError(e.message || 'Something went wrong.');
+  } finally {
+    form.classList.remove('busy');
   }
 }
 
@@ -932,6 +1013,10 @@ $('file').addEventListener('change', (ev) => chooseFile(ev.target.files[0]));
 $('name').addEventListener('input', updateCounts);
 $('about').addEventListener('input', updateCounts);
 $('search').addEventListener('input', (ev) => { searchText = ev.target.value.trim().toLowerCase(); render(); });
+$('email-button').addEventListener('click', openEmail);
+$('email-form').addEventListener('submit', submitEmail);
+$('email-cancel').addEventListener('click', closeEmail);
+$('email-again').addEventListener('click', openEmail);
 $('view-sounds').addEventListener('click', () => setView('sounds'));
 $('view-recipes').addEventListener('click', () => setView('recipes'));
 window.addEventListener('hashchange', readHash);
@@ -946,8 +1031,9 @@ renderKinds();
 renderRecipeKinds();
 fillKinds('Other');
 setUpGoogle();
-readHash();
 resumeSession().then(async () => {
+  readHash();                       // after the old session is back: a sign-in link is for someone not signed in
+  loadSignInWays();
   await loadSounds();
   await loadRecipes();
   await loadAdminData();

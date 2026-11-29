@@ -41,7 +41,7 @@ In another terminal:
 
 ```sh
 cd library/worker
-node test.mjs                                   # every call, 50 checks; admin ones need admin-1 above
+node test.mjs                                   # every call; admin ones need admin-1 above, the email sign-in ones wrangler dev --var DEV_FAKE_MAIL:1
 node seed.mjs                                   # or: node seed.mjs ~/.config/StageRig/My\ sounds/*.stagerig-sound
 cd ../.. && python3 -m http.server 8000
 ```
@@ -141,6 +141,31 @@ time, or for a clean account.
    rest of the site. `ALLOWED_ORIGINS` in `wrangler.toml` already names
    `https://stagerig.org` and `https://www.stagerig.org`; a page served
    from anywhere else gets no CORS headers and so no answers.
+
+10. Sign-in by email (optional; without it the library offers Google
+    alone). It sends through Cloudflare Email Service, which the `[[send_email]]`
+    binding in `wrangler.toml` already names:
+
+    - The account needs the **Workers Paid** plan: on the free plan Email
+      Service sends only to addresses verified in the account, so nobody
+      else could get a code. 3,000 mails a month are included.
+    - Onboard the sending domain once, in the dashboard: Compute > Email
+      Service > Email Sending > Onboard Domain, and choose `stagerig.org`.
+      Cloudflare adds the DNS records itself (SPF and DKIM on `cf-bounce`,
+      and a DMARC record if there is none).
+    - Apply the new table: `wrangler d1 migrations apply stagerig-library --remote`
+      (`0004_email_signin.sql`).
+    - Say who the mail is from, under `[vars]` in `wrangler.toml`, and
+      deploy: `MAIL_FROM = "StageRig library <signin@stagerig.org>"`. Until
+      `MAIL_FROM` is set, `GET /v1/signin` answers `email: false` and the
+      page and the apps do not offer it.
+
+    Locally, `wrangler dev --var DEV_FAKE_MAIL:1` sends nothing and returns
+    the code in the answer (what `test.mjs` and the page's `?dev` mode use);
+    with `--var "MAIL_FROM:..."` instead, wrangler writes the mail to a file
+    under `.wrangler/tmp/email/` and prints its path. `test.mjs` asks for
+    several codes: run more than twice in an hour, the per-sender limit
+    refuses the rest.
 
 ## Looking after it
 

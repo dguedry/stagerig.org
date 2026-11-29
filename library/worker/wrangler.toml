@@ -13,6 +13,14 @@ routes = [{ pattern = "library.stagerig.org", custom_domain = true }]
 [vars]
 ALLOWED_ORIGINS = "https://stagerig.org,https://www.stagerig.org"
 
+# Sign-in codes by email (Cloudflare Email Service). The binding alone sends
+# nothing: signing in by email is offered only once MAIL_FROM is set under
+# [vars] to an address on a domain onboarded for sending (../README.md,
+# "Sign-in by email"), e.g. MAIL_FROM = "StageRig library <signin@stagerig.org>".
+# Under `wrangler dev` the mail is written to a local file, not sent.
+[[send_email]]
+name = "EMAIL"
+
 # The database. `database_id` is set when it is made (wrangler d1 create
 # stagerig-library); any value works for wrangler dev, which keeps a local one.
 [[d1_databases]]
