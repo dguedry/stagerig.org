@@ -2,7 +2,8 @@
 // (DEV_FAKE_GOOGLE=1 in .dev.vars, so sign-ins are plain JSON):
 //
 //   wrangler d1 migrations apply stagerig-library --local
-//   wrangler dev --var DEV_FAKE_MAIL:1     (in another terminal; the variable is for the email sign-in checks)
+//   wrangler dev --var DEV_FAKE_MAIL:1 --var DEV_LATEST:9.9.9     (in another terminal; the variables are for
+//                                   the email sign-in checks and the update check, which then asks GitHub nothing)
 //   node test.mjs
 //
 // Admin checks need the test admin in the local database first:
@@ -300,6 +301,27 @@ if (r.data.email) {
   else console.log ('  (the code checks need DEV_FAKE_MAIL=1: skipped)');
 }
 else console.log ('  (signing in by email is not set up here: skipped)');
+
+// --- StageRig's update check and the count of players ----------------------------------
+{
+  const machine = (stamp.toString (16) + '0'.repeat (32)).slice (0, 32);
+  r = await call ('GET', `/v1/latest?v=0.1.114&id=${machine}&os=linux&distro=ubuntu`);
+  ok (r.status === 200 && /^[0-9]/.test (r.data.version || '') && /^https:\/\/github\.com\//.test (r.data.url || ''), 'the update check answers with the newest version and where to get it');
+  await call ('GET', `/v1/latest?v=0.1.115&id=${machine}&os=linux&distro=ubuntu`);
+  r = await call ('GET', '/v1/latest?v=0.1.114&id=not-a-number&distro=x');
+  ok (r.status === 200 && r.data.version, 'a check that is not what StageRig sends is answered, and not counted');
+  r = await call ('GET', '/v1/latest');
+  ok (r.status === 200 && r.data.version, 'and so is one that sends nothing');
+  r = await call ('GET', '/v1/admin/players', { token: bob.token });
+  ok (r.status === 403, 'only admins see how many play');
+  const admin = await signIn ('admin-1', 'Keeper');
+  if (admin.admin) {
+    r = await call ('GET', '/v1/admin/players', { token: admin.token });
+    const ubuntu = r.data.distros?.find ((d) => d.name === 'ubuntu');
+    ok (r.status === 200 && r.data.today >= 1 && r.data.month >= r.data.today && ubuntu && ubuntu.n >= 1, 'an admin sees the players, today and over the month, by distribution');
+    ok (r.data.versions?.some ((v) => v.name === '0.1.115') && !r.data.versions?.some ((v) => v.name === 'x'), 'a computer checking twice in a day counts once, at its newest version');
+  }
+}
 
 // --- the rest ----------------------------------------------------------------------
 r = await call ('GET', '/v1/nothing');
