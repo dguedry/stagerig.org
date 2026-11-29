@@ -17,7 +17,7 @@ In development it is `http://127.0.0.1:8787/v1` (`wrangler dev` in `worker/`).
 | `name` | string, 1-60 | as the menu lists it |
 | `kind` | string | one of StageRig's twelve kinds (SfzSynth::categories), in this order: Pianos & Keys, Organs, Guitars, Bass, Strings, Woodwinds, Brass, Mallets & Bells, Drums & Percussion, Synths, Voices, Other |
 | `about` | string, 0-300 | a sentence |
-| `plugins` | array of {`name`, `format`, `maker`, `id`?, `bridged`?} | every plugin the sound plays through (instruments and effects, stand-ins left out). `id` is the plugin's file or identifier as StageRig knows it (an LV2 URI, a VST3 bundle's name, an SFZ file's name; never a path, which would be the sharer's), so StageRig can tell whether it has it without a scan; optional. `bridged` is true for a Windows plugin, run through yabridge (vstenv) on the sharer's computer, so a player without it can be pointed at VST Environment |
+| `plugins` | array of {`name`, `format`, `maker`, `id`?, `bridged`?, `stableId`?} | every plugin the sound plays through (instruments and effects, stand-ins left out). `id` is the plugin's file or identifier as StageRig knows it (an LV2 URI, a VST3 bundle's name, an SFZ file's name; never a path, which would be the sharer's), so StageRig can tell whether it has it without a scan; optional. `bridged` is true for a Windows plugin, run through yabridge (vstenv) on the sharer's computer, so a player without it can be pointed at VST Environment. `stableId` names the plugin wherever it is installed and whatever its file is called: `vst3:<class id hash>`, `clap:<id>`, `lv2:<uri>` (StageRig's SoundFiles::stableId); StageRig matches on it first |
 | `size` | int | the file's bytes |
 | `uploaderName` | string | the sharer's first name and an initial |
 | `licence` | string | always `CC0-1.0` |
@@ -92,8 +92,9 @@ after that account's first sign-in; `GET /v1/me` shows the uid).
 [VST Environment](https://github.com/dguedry/vstenv) shares its recipes here
 too: the few settings, from its fixed menus, that made a Windows program,
 plugin or installer work. A recipe is published the moment it is shared;
-the people it helps, or does not, say so, and the table every app applies
-keeps the recipe that stands.
+the people it helps, or does not, say so. The app applies none of them by
+itself: it lists a program's recipes with their counts and the person
+chooses one (vstenv's `recipes.offered_all` / `use_offered`).
 
 | field | type | meaning |
 |---|---|---|
@@ -113,7 +114,7 @@ keeps the recipe that stands.
 | call | needs | does |
 |---|---|---|
 | `GET /v1/recipes` | – | `{ recipes: [...] }`, newest first |
-| `GET /v1/recipes/table` | – | the table vstenv applies, in its recipes.json shape: `{ version: 1, programs: {name: {...settings, id, helped, failed, by, why?}}, plugins: {...}, installs: {...} }`. For each name the one recipe that stands: the most helped minus failed, newest among equals, and none with more failures than successes. Cached for five minutes |
+| `GET /v1/recipes/table` | – | the most starred recipe per name, which vstenv offers (it also reads `GET /v1/recipes` for the rest), in its recipes.json shape: `{ version: 1, programs: {name: {...settings, id, helped, failed, by, why?}}, plugins: {...}, installs: {...} }`. For each name the one recipe that stands: the most helped minus failed, newest among equals, and none with more failures than successes. Cached for five minutes |
 | `POST /v1/recipes` | sign-in, not banned | `{ kind, name, settings, why?, version?, env? }` → `{ id, same, helped, failed }`, 201. The same kind, name and settings as a recipe already there (`same: true`, 200) counts as a vote that it helped, not a second copy. At most 30 a day each |
 | `PUT /v1/recipes/{id}/vote` | sign-in | `{ helped: true\|false, env? }`: your one vote on it (again replaces); → the counts |
 | `DELETE /v1/recipes/{id}/vote` | sign-in | takes it back |

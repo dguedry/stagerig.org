@@ -79,6 +79,8 @@ function pluginsOf (v) {
     const id = str (p.id, 500, "a plugin's id");
     if (id) out.id = id;
     if (p.bridged === true) out.bridged = true;     // a Windows plugin, through yabridge (vstenv) on the sharer's computer
+    const stable = str (p.stableId, 200, "a plugin's stable id");
+    if (stable) out.stableId = stable;              // what names it wherever it is installed: vst3:<class id>, clap:<id>, lv2:<uri>
     return out;
   });
 }

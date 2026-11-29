@@ -66,11 +66,12 @@ r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...entry, fi
 ok (r.status === 413, 'a file over 1 MB is refused');
 r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...entry, plugins: 'Surge' } });
 ok (r.status === 400, 'plugins must be a list');
-r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...entry, plugins: [{ name: 'Kontakt 8', format: 'VST3', maker: 'Native Instruments', id: 'Kontakt 8.vst3', bridged: true }, { name: 'Calf', bridged: 'yes' }] } });
+r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...entry, plugins: [{ name: 'Kontakt 8', format: 'VST3', maker: 'Native Instruments', id: 'Kontakt 8.vst3', bridged: true, stableId: 'vst3:5653544b6f6e74' }, { name: 'Calf', bridged: 'yes' }] } });
 {
   const l = await call ('GET', '/v1/sounds');
   const w = l.data.sounds.find ((x) => x.id === r.data.id);
   ok (r.status === 201 && w && w.plugins[0].bridged === true && w.plugins[1].bridged === undefined, 'a Windows plugin is listed as bridged; anything but true is not');
+  ok (w && w.plugins[0].stableId === 'vst3:5653544b6f6e74' && w.plugins[1].stableId === undefined, 'a plugin\'s stable id travels as sent');
   await call ('DELETE', `/v1/sounds/${r.data.id}`, { token: alice.token });
 }
 

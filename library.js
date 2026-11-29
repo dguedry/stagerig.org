@@ -481,6 +481,11 @@ function pluginsIn(program) {
     if (/\/yabridge\//i.test(raw)) p.bridged = true;
     if (id.startsWith('/')) id = id.split('/').pop();
     if (id) p.id = id;
+    // What names the plugin wherever it is installed (StageRig matches on it first)
+    const uid = (node.getAttribute('uniqueId') || '').replace(/^0+(?=.)/, '');
+    if (p.format === 'VST3' && uid && uid !== '0') p.stableId = `vst3:${uid}`;
+    else if (p.format === 'CLAP' && raw.includes('|')) p.stableId = `clap:${raw.split('|').pop()}`;
+    else if (p.format === 'LV2' && raw) p.stableId = `lv2:${raw}`;
     const key = `${p.name}\u0000${p.format}\u0000${p.maker}`;
     if (seen.has(key)) return;
     seen.add(key);
