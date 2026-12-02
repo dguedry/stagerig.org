@@ -131,6 +131,9 @@ code { font-family: var(--mono); font-size: .9em; }
 .shot figcaption { color: var(--soft); font-size: 14.5px; margin-top: 12px; }
 .shot.wide { max-width: 1040px; margin: 0 auto; }
 .shot.wide figcaption { text-align: center; }
+.shot.wide.video { margin-top: 56px; }
+.video .frame { aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 24px 70px rgba(0, 0, 0, .55); background: #14161c; }
+.video iframe { width: 100%; height: 100%; border: 0; display: block; }
 
 .features { list-style: none; padding: 0; margin: 64px 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 34px 40px; }
 .features h3 { font-size: 18px; font-weight: 600; margin-bottom: 8px; padding-top: 14px; border-top: 2px solid var(--amber); }
