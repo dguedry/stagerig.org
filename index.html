@@ -60,8 +60,8 @@
       <dd>latency with Kontakt&nbsp;8, a Windows plugin, in StageRig on StageRig&nbsp;OS, from a spinning hard drive</dd>
     </div>
     <div>
-      <dt>&lt;&nbsp;0.1&nbsp;s</dt>
-      <dd>for a crashed plugin's replacement to start on our test machine. Each VST3, CLAP, LV2 or Windows plugin runs in its own process, so one failing leaves the rest playing</dd>
+      <dt>4 formats</dt>
+      <dd>VST3, CLAP, LV2 and LADSPA, plus your Windows VST3 and CLAP plugins, each plugin in its own process</dd>
     </div>
     <div>
       <dt>0 plugins</dt>
@@ -152,80 +152,6 @@
         switch the program off or move it behind a paywall.</p>
     </li>
   </ul>
-</section>
-
-<section class="product" id="numbers">
-  <div class="intro">
-    <p class="eyebrow">For working players</p>
-    <h2>The numbers, <span class="amber">and where they come from.</span></h2>
-    <p class="lede">Measured on one computer, ours (a Ryzen&nbsp;9 5900XT),
-      in December 2026. We have not measured any other program, so nothing
-      here says StageRig is faster than anything else.</p>
-  </div>
-  <ul class="features">
-    <li>
-      <h3>Under 0.1 second</h3>
-      <p><b>Measured.</b> We stopped a plugin by force twice. Its
-        replacement started in 0.04 and 0.09 seconds, and the other sounds
-        kept playing. The plugin then has to load its sound again, which
-        takes longer for a big library and which we have not timed.</p>
-    </li>
-    <li>
-      <h3>1.7% of one core, 60 MB</h3>
-      <p><b>Measured.</b> What the host itself uses at rest with the demo
-        setup loaded. Its four plugins bring the total to 5.6% of one
-        core.</p>
-    </li>
-    <li>
-      <h3>1.3 or 2.7 ms a buffer</h3>
-      <p><b>Arithmetic.</b> 64 or 128 samples at 48&nbsp;kHz. Your audio
-        interface adds its own delay on top, so what you feel under the
-        fingers is more than this.</p>
-    </li>
-    <li>
-      <h3>5 seconds</h3>
-      <p><b>How it is built.</b> A plugin that hangs is restarted after five
-        seconds without audio. Until then it is silent and the rest of the
-        rig plays on.</p>
-    </li>
-    <li>
-      <h3>3 in a minute</h3>
-      <p><b>How it is built.</b> A plugin that crashes three times in a
-        minute is left off, with a Reload button.</p>
-    </li>
-    <li>
-      <h3>One rig so far</h3>
-      <p><b>The honest one.</b> StageRig is new and has been proven on one
-        player's rig. Run it at rehearsal before you run it at a show.</p>
-    </li>
-  </ul>
-</section>
-
-<section class="product" id="compare">
-  <div class="intro">
-    <p class="eyebrow">Side by side</p>
-    <h2>How it compares with the paid live hosts</h2>
-    <p class="lede">The paid programs for playing live are good and long
-      established. These are the plain differences. The prices are from
-      their makers' pages in December 2026.</p>
-  </div>
-  <div class="compare-wrap">
-  <table class="compare">
-    <thead>
-      <tr><th scope="col"></th><th scope="col">StageRig</th><th scope="col">The paid live hosts</th></tr>
-    </thead>
-    <tbody>
-      <tr><th scope="row">Price</th><td>Free, and so is the system under it</td><td>About $30 to $170 to buy, or $99 a year for updates</td></tr>
-      <tr><th scope="row">Runs on</th><td>Linux, on a PC</td><td>Windows or macOS; some on only one of them</td></tr>
-      <tr><th scope="row">Plugins</th><td>VST3, CLAP and LV2, and Windows plugins through VST Environment</td><td>Depends on the program; one takes Audio Units only</td></tr>
-      <tr><th scope="row">If a plugin crashes</th><td>Only that plugin stops, and it restarts by itself</td><td>Ask the maker. We have not tested theirs</td></tr>
-      <tr><th scope="row">The code</th><td>Public, under the GPL-3.0</td><td>Closed</td></tr>
-      <tr><th scope="row">Track record</th><td>New</td><td>Years of use on stage</td></tr>
-      <tr><th scope="row">Your computer</th><td>Needs Linux installed</td><td>The system you already use</td></tr>
-    </tbody>
-  </table>
-  </div>
-  <p class="lede">Coming from Windows or macOS? <a href="switch.html">Read what you get and what you give up</a>.</p>
 </section>
 
 <section class="product" id="stagerig">
