@@ -43,11 +43,11 @@
 <section class="hero">
   <div class="hero-inner">
     <p class="eyebrow">Coming from Windows or macOS</p>
-    <h1>The show <span class="amber">does not stop.</span></h1>
+    <h1>One plugin fails. <span class="amber">The show goes on.</span></h1>
     <p class="lede">An update before the set. A pop-up over the set list.
       One plugin that falls over and takes every sound with it. StageRig is
-      the live rig built so none of that reaches the audience: free, open,
-      and on a computer that does one job.</p>
+      a free, open live rig built to keep those away from the audience, on
+      a computer that does one job.</p>
     <p class="actions">
       <a class="button primary" href="index.html#start">Build the rig</a>
       <a class="button" href="#videos">Watch it work</a>
@@ -56,23 +56,23 @@
   <dl class="proof">
     <div>
       <dt>&lt;&nbsp;0.1&nbsp;s</dt>
-      <dd>for a crashed plugin's replacement to start, while every other sound keeps playing</dd>
+      <dd>for a crashed plugin's replacement to start. It then loads its sound again while the others keep playing</dd>
     </div>
     <div>
       <dt>1.3&nbsp;ms</dt>
-      <dd>of delay at 64 samples, 2.7&nbsp;ms at 128: the keys answer the moment you play</dd>
+      <dd>a buffer at 64 samples, 2.7&nbsp;ms at 128. Your audio interface adds its own delay</dd>
     </div>
     <div>
       <dt>$0</dt>
       <dd>for the program and the system under it. No licence, no dongle, no subscription, no account</dd>
     </div>
     <div>
-      <dt>0 surprises</dt>
-      <dd>no update, pop-up or background job you did not ask for. The computer plays, and nothing else</dd>
+      <dt>GPL-3.0</dt>
+      <dd>every line is public and your setups are plain files, so nobody can switch it off or put it behind a price</dd>
     </div>
     <div>
       <dt>1.7%</dt>
-      <dd>of one processor core and 60&nbsp;MB is all the host uses at rest. The rest is for your sounds</dd>
+      <dd>of one processor core and 60&nbsp;MB: the host at rest on our test machine, before the plugins</dd>
     </div>
     <div>
       <dt>Any tablet</dt>
@@ -130,44 +130,46 @@
 <section class="product" id="numbers">
   <div class="intro">
     <p class="eyebrow">For working players</p>
-    <h2>Built for people who are paid to play. <span class="amber">Here are the numbers.</span></h2>
-    <p class="lede">A professional rig is judged by what it does when
-      something goes wrong in front of an audience. These are numbers, not
-      adjectives: the timings were measured on our test machine (a
-      Ryzen&nbsp;9 5900XT) in December 2026, and the limits are how the
-      program is built.</p>
+    <h2>The numbers, <span class="amber">and where they come from.</span></h2>
+    <p class="lede">Measured on one computer, ours (a Ryzen&nbsp;9 5900XT),
+      in December 2026. We have not measured any other program, so nothing
+      here says StageRig is faster than anything else.</p>
   </div>
   <ul class="features">
     <li>
       <h3>Under 0.1 second</h3>
-      <p>How long a crashed plugin's replacement takes to start. We stopped
-        a plugin by force twice: 0.04 and 0.09 seconds. It then reloads its
-        sound while everything else keeps playing.</p>
-    </li>
-    <li>
-      <h3>1.3 to 2.7 ms</h3>
-      <p>One buffer of sound at 64 and at 128 samples, at 48&nbsp;kHz: the
-        delay the rig adds. 128 is where we suggest you start.</p>
+      <p><b>Measured.</b> We stopped a plugin by force twice. Its
+        replacement started in 0.04 and 0.09 seconds, and the other sounds
+        kept playing. The plugin then has to load its sound again, which
+        takes longer for a big library and which we have not timed.</p>
     </li>
     <li>
       <h3>1.7% of one core, 60 MB</h3>
-      <p>What the host itself uses at rest with a setup loaded. The rest of
-        the computer is for your plugins.</p>
+      <p><b>Measured.</b> What the host itself uses at rest with the demo
+        setup loaded. Its four plugins bring the total to 5.6% of one
+        core.</p>
     </li>
     <li>
-      <h3>3.8 seconds</h3>
-      <p>From starting the program to the demo setup's four plugins
-        running.</p>
+      <h3>1.3 or 2.7 ms a buffer</h3>
+      <p><b>Arithmetic.</b> 64 or 128 samples at 48&nbsp;kHz. Your audio
+        interface adds its own delay on top, so what you feel under the
+        fingers is more than this.</p>
     </li>
     <li>
       <h3>5 seconds</h3>
-      <p>How long a plugin may hang before it is restarted. Meanwhile it is
-        silent and the rest of the rig plays on.</p>
+      <p><b>How it is built.</b> A plugin that hangs is restarted after five
+        seconds without audio. Until then it is silent and the rest of the
+        rig plays on.</p>
     </li>
     <li>
       <h3>3 in a minute</h3>
-      <p>A plugin that crashes three times in a minute is left off, with a
-        Reload button, so a broken one cannot take over the show.</p>
+      <p><b>How it is built.</b> A plugin that crashes three times in a
+        minute is left off, with a Reload button.</p>
+    </li>
+    <li>
+      <h3>One rig so far</h3>
+      <p><b>The honest one.</b> StageRig is new and has been proven on one
+        player's rig. Run it at rehearsal before you run it at a show.</p>
     </li>
   </ul>
 </section>
@@ -176,9 +178,9 @@
   <div class="intro">
     <p class="eyebrow">Side by side</p>
     <h2>How it compares with the paid live hosts</h2>
-    <p class="lede">The paid programs for playing live are good, and
-      thousands of shows run on them. These are the plain differences, taken
-      from their makers' own pages in December 2026.</p>
+    <p class="lede">The paid programs for playing live are good and long
+      established. These are the plain differences. The prices are from
+      their makers' pages in December 2026.</p>
   </div>
   <div class="compare-wrap">
   <table class="compare">
@@ -187,11 +189,11 @@
     </thead>
     <tbody>
       <tr><th scope="row">Price</th><td>Free, and so is the system under it</td><td>About $30 to $170 to buy, or $99 a year for updates</td></tr>
-      <tr><th scope="row">Runs on</th><td>Linux, on almost any PC</td><td>Windows or macOS; some on only one of them</td></tr>
+      <tr><th scope="row">Runs on</th><td>Linux, on a PC</td><td>Windows or macOS; some on only one of them</td></tr>
       <tr><th scope="row">Plugins</th><td>VST3, CLAP and LV2, and Windows plugins through VST Environment</td><td>Depends on the program; one takes Audio Units only</td></tr>
-      <tr><th scope="row">If a plugin crashes</th><td>Only that plugin stops, and it restarts by itself</td><td>Ask the maker: in most hosts every plugin shares one program</td></tr>
+      <tr><th scope="row">If a plugin crashes</th><td>Only that plugin stops, and it restarts by itself</td><td>Ask the maker. We have not tested theirs</td></tr>
       <tr><th scope="row">The code</th><td>Public, under the GPL-3.0</td><td>Closed</td></tr>
-      <tr><th scope="row">Track record</th><td>New</td><td>Years of gigs</td></tr>
+      <tr><th scope="row">Track record</th><td>New</td><td>Years of use on stage</td></tr>
       <tr><th scope="row">Your computer</th><td>Needs Linux installed</td><td>The system you already use</td></tr>
     </tbody>
   </table>
