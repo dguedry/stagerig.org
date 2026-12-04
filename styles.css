@@ -273,10 +273,3 @@ code { font-family: var(--mono); font-size: .9em; }
 }
 
 /* The comparison on the Windows and macOS page */
-.compare-wrap { overflow-x: auto; }
-.compare { width: 100%; border-collapse: collapse; font-size: 16px; }
-.compare th, .compare td { text-align: left; vertical-align: top; padding: 14px 16px; border-bottom: 1px solid rgba(255, 255, 255, .12); }
-.compare thead th { font: 600 15px var(--display); color: var(--white); border-bottom: 2px solid var(--amber); }
-.compare tbody th { font: 600 15px var(--display); color: var(--white); white-space: nowrap; }
-.compare td { color: var(--text); }
-.compare td:nth-child(2) { color: var(--white); }
