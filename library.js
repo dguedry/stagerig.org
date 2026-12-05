@@ -208,13 +208,29 @@ function render() {
   }
 }
 
+// One thing a sound plays through. A sampled instrument names the library its
+// recordings are in (they are never in the sound itself), linked to the page its
+// sharer gave for getting it; StageRig Sounds' own packs need no link.
+function needOf(p) {
+  const title = [p.format, p.maker, p.bridged && 'a Windows plugin: on Linux, through VST Environment (vstenv)'].filter(Boolean).join(', ');
+  const library = typeof p.library === 'string' ? p.library.trim() : '';
+  if (p.format !== 'SFZ' || !library)
+    return el('span', { class: 'one', text: p.bridged ? `${p.name} (Windows)` : p.name, title });
+  const pack = /^StageRig /i.test(library);
+  const source = !pack && typeof p.source === 'string' && /^https?:\/\//i.test(p.source) ? p.source : '';
+  const from = source
+    ? el('a', { href: source, target: '_blank', rel: 'noopener noreferrer nofollow', text: library })
+    : el('span', { text: pack ? `${library} pack` : library });
+  return el('span', { class: 'one', title: pack ? 'A sampled instrument in StageRig Sounds' : 'A sampled instrument: you need this sample library too. Its recordings are not part of the sound.' },
+    `${p.name} (from `, from, ')');
+}
+
 function card(s) {
   const plugins = (s.plugins || []).filter((p) => p && p.name);
 
   const needs = plugins.length
     ? el('p', { class: 'needs' }, el('span', { class: 'label', text: 'Plays through' }),
-        ...plugins.map((p) => el('span', { class: 'one', text: p.bridged ? `${p.name} (Windows)` : p.name,
-                                           title: [p.format, p.maker, p.bridged && 'a Windows plugin: on Linux, through VST Environment (vstenv)'].filter(Boolean).join(', ') })))
+        ...plugins.map(needOf))
     : el('p', { class: 'needs' }, el('span', { class: 'label', text: 'Plays through' }),
         el('span', { class: 'one', text: 'nothing to install: StageRig’s own instruments' }));
 

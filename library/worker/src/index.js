@@ -86,6 +86,12 @@ function pluginsOf (v) {
     if (p.bridged === true) out.bridged = true;     // a Windows plugin, through yabridge (vstenv) on the sharer's computer
     const stable = str (p.stableId, 200, "a plugin's stable id");
     if (stable) out.stableId = stable;              // what names it wherever it is installed: vst3:<class id>, clap:<id>, lv2:<uri>
+    // A sampled instrument: the library its recordings are in, and a page for getting it. The recordings are
+    // never in a sound, so this is how a player learns what to fetch. Only a web address is kept: it gets opened.
+    const library = str (p.library, 120, "a sample library's name");
+    if (library) out.library = library;
+    const source = str (p.source, 300, "a sample library's web address");
+    if (source && /^https?:\/\/[^\s"<>]+$/i.test (source)) out.source = source;
     return out;
   });
 }

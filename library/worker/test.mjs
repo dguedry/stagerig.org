@@ -67,6 +67,17 @@ r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...entry, fi
 ok (r.status === 413, 'a file over 1 MB is refused');
 r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...entry, plugins: 'Surge' } });
 ok (r.status === 400, 'plugins must be a list');
+r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...entry, name: 'Felt and Grand', plugins: [
+  { name: 'Felt Piano', format: 'SFZ', maker: 'Sampled instrument', id: 'Quiet Felt/Close/Felt Piano.dspreset', library: 'Quiet Felt', source: 'https://example.org/quiet-felt' },
+  { name: 'Grand Piano', format: 'SFZ', maker: 'Sampled instrument', id: 'StageRig Pianos/Grand Piano.sfz', library: 'StageRig Pianos', source: 'javascript:alert(1)' },
+  { name: 'Old', format: 'SFZ', source: 'https://example.org/a b' }] } });
+{
+  const made = r.data && r.data.id;
+  const w = made && (await call ('GET', '/v1/sounds')).data.sounds.find ((x) => x.id === made);
+  ok (r.status === 201 && w && w.plugins[0].library === 'Quiet Felt' && w.plugins[0].source === 'https://example.org/quiet-felt', 'a sampled instrument says its library and where to get it');
+  ok (w && w.plugins[1].library === 'StageRig Pianos' && w.plugins[1].source === undefined && w.plugins[2].source === undefined && w.plugins[2].library === undefined, 'only a web address is kept as a source');
+  if (made) await call ('DELETE', `/v1/sounds/${made}`, { token: alice.token });
+}
 r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...entry, plugins: [{ name: 'Kontakt 8', format: 'VST3', maker: 'Native Instruments', id: 'Kontakt 8.vst3', bridged: true, stableId: 'vst3:5653544b6f6e74' }, { name: 'Calf', bridged: 'yes' }] } });
 {
   const l = await call ('GET', '/v1/sounds');
