@@ -36,6 +36,7 @@
     <a href="#os">StageRig OS</a>
     <a href="#vstenv">VST Environment</a>
     <a href="library.html">Library</a>
+    <a href="#about">About</a>
     <a class="nav-cta" href="#start">Get started</a>
   </nav>
 </header>
@@ -46,10 +47,10 @@
   <div class="hero-inner">
     <p class="eyebrow">Free and open source, for Linux</p>
     <h1>Play live <span class="amber">on Linux.</span></h1>
-    <p class="lede">A stage rig that loads your Windows VSTs and your Linux
-      plugins side by side. Build them into programs, arrange the programs
-      into songs and set lists, and assign your pedals, knobs and other
-      controllers to run the show.</p>
+    <p class="lede">StageRig is a plugin host for playing live: it loads
+      Linux plugins and Windows plugins, keeps a sound for each song, and
+      changes between them from the keyboard, a footswitch or a tablet. It
+      is not a DAW, and it does not record.</p>
     <p class="actions">
       <a class="button primary" href="#start">Build the rig</a>
       <a class="button" href="#install">Install the apps</a>
@@ -57,28 +58,28 @@
   </div>
   <dl class="proof">
     <div>
-      <dt>1.3&nbsp;ms</dt>
-      <dd>latency with Kontakt&nbsp;8, a Windows plugin, in StageRig on StageRig&nbsp;OS, from a spinning hard drive</dd>
+      <dt>Plugins</dt>
+      <dd>VST3, CLAP, LV2 and LADSPA. Windows VST3 and CLAP plugins load through <a href="https://github.com/robbert-vdh/yabridge">yabridge</a>. Each plugin runs in its own process</dd>
     </div>
     <div>
-      <dt>4 formats</dt>
-      <dd>VST3, CLAP, LV2 and LADSPA, plus your Windows VST3 and CLAP plugins, each plugin in its own process</dd>
+      <dt>Samples</dt>
+      <dd>SFZ, Decent Sampler and SoundFont libraries play without a plugin</dd>
     </div>
     <div>
-      <dt>0 plugins</dt>
-      <dd>needed for SFZ and Decent Sampler instruments: StageRig plays them itself, and adds a library from its .zip</dd>
+      <dt>Songs</dt>
+      <dd>songs with parts, set lists, backing tracks and charts</dd>
     </div>
     <div>
-      <dt>Parts</dt>
-      <dd>for every section of a song: each one turns instruments on, off and up or down, so one sound carries a song in ten parts</dd>
+      <dt>Tablet</dt>
+      <dd>a web page on any tablet or phone shows the set list, sounds, knobs and charts</dd>
     </div>
     <div>
-      <dt>Any tablet</dt>
-      <dd>or phone, as many as the band wants, runs the show in its browser: set list, sounds, knobs, charts</dd>
+      <dt>Install</dt>
+      <dd>packages for Debian, Ubuntu, Mint, Fedora and Arch, or a script that sets up a fresh Ubuntu&nbsp;26.04</dd>
     </div>
     <div>
-      <dt>2 ways in</dt>
-      <dd>add <a href="#stagerig">StageRig</a> and <a href="#vstenv">VST&nbsp;Environment</a> to the Linux you have, or start fresh with Ubuntu&nbsp;26.04 and 1 command</dd>
+      <dt>Status</dt>
+      <dd>new: version 0.1, one developer, used on one rig so far. <a href="#about">More about that</a></dd>
     </div>
   </dl>
 </section>
@@ -87,8 +88,8 @@
   <a class="card" href="#stagerig">
     <img src="assets/img/stagerig-icon.svg" alt="" width="56" height="56">
     <h2>StageRig</h2>
-    <p>The live host. A sound for every moment of the show, changed from the
-      keyboard, a footswitch or a tablet on the stand.</p>
+    <p>The live host. Sounds, songs and set lists, changed from the
+      keyboard, a footswitch or a tablet.</p>
     <span class="more">The app</span>
   </a>
   <a class="card" href="#os">
@@ -103,54 +104,54 @@
   <a class="card" href="#vstenv">
     <img src="assets/img/vstenv-icon.svg" alt="" width="56" height="56">
     <h2>VST Environment</h2>
-    <p>Installs your Windows plugins, from Native Access to a plain installer,
-      and makes them show up like any other plugin.</p>
-    <span class="more">The bridge</span>
+    <p>Installs Windows plugins and their licence managers under Wine, so
+      yabridge can load them in any Linux host.</p>
+    <span class="more">The installer</span>
   </a>
 </section>
 
 <section class="product" id="why">
   <div class="intro">
     <p class="eyebrow">Why Linux</p>
-    <h2>A computer that does <span class="amber">one job.</span></h2>
-    <p class="lede">A laptop on a stage has to do one thing, every time,
-      for the whole show. A general-purpose computer is built to do a hundred
-      things at once. So this rig is built from the ground up for the stage,
-      from the kernel to the set list.</p>
+    <h2>Why run a show on Linux</h2>
+    <p class="lede">A computer on a stage has one job for the length of the
+      show. Linux can be set up to do only that job, and these are the
+      reasons this project uses it.</p>
   </div>
 
   <ul class="features">
     <li>
-      <h3>Nothing else wants the computer</h3>
-      <p>No updates arriving mid-song, no pop-ups, no sleep, no search
-        index running behind the music. It plays, and you update when you
-        choose.</p>
+      <h3>No interruptions</h3>
+      <p>With StageRig OS there are no automatic updates, pop-ups, sleep or
+        file indexing during a show. You update when you choose.</p>
     </li>
     <li>
-      <h3>Low latency on ordinary hardware</h3>
-      <p>A kernel that answers on time and one sound system with small
-        buffers: 1.3&nbsp;ms with Kontakt&nbsp;8, measured on a PC that runs
-        from a spinning hard drive. You may not need a new computer.</p>
+      <h3>Small buffers on ordinary hardware</h3>
+      <p>Our test PC runs Kontakt&nbsp;8 at a 64-sample buffer
+        (1.3&nbsp;ms at 48&nbsp;kHz) from a spinning hard drive. That is the
+        buffer size, not a round-trip measurement: your audio interface adds
+        its own delay.</p>
     </li>
     <li>
-      <h3>One plugin fails, the show goes on</h3>
-      <p>Every plugin runs on its own. If one crashes it comes straight back
-        with its sound, and everything else keeps playing.</p>
+      <h3>Plugins run separately</h3>
+      <p>Each plugin has its own process. If one crashes it is restarted
+        with its sound, and the others keep playing.</p>
     </li>
     <li>
-      <h3>Your Windows plugins come too</h3>
-      <p><a href="#vstenv">VST Environment</a> installs Kontakt, Arturia,
-        Spitfire and the rest, and they show up beside the native ones.</p>
+      <h3>Windows plugins</h3>
+      <p>Wine runs them and yabridge bridges them into Linux hosts; neither
+        is ours. <a href="#vstenv">VST Environment</a> does the part that was
+        missing: installing and licensing them.</p>
     </li>
     <li>
-      <h3>Free, with nothing to sign into</h3>
-      <p>No licence, no dongle, no subscription and no account. Install it on
-        the main rig and the backup, and on the bandmate's laptop too.</p>
+      <h3>No licence or account</h3>
+      <p>No licence key, dongle, subscription or account. Install it on as
+        many computers as you like.</p>
     </li>
     <li>
-      <h3>Open, so it stays yours</h3>
-      <p>Every line is on GitHub. Your setups are plain files, and nobody can
-        switch the program off or move it behind a paywall.</p>
+      <h3>Open source</h3>
+      <p>GPL-3.0, with all the source on GitHub. Setups are saved as plain
+        JSON files.</p>
     </li>
   </ul>
 </section>
@@ -159,9 +160,11 @@
   <div class="intro">
     <p class="eyebrow">The app</p>
     <h2>StageRig</h2>
-    <p class="lede">A live-performance plugin host, for keyboards and for audio.
-      It exists because the hosts keyboard players rely on have no Linux
-      version.</p>
+    <p class="lede">A live-performance plugin host, for keyboards and for
+      audio. A live host is the program a player uses on stage to change
+      sounds from song to song; it is not a DAW. Linux has good DAWs and
+      plugin hosts, but I could not find a live host for it, so I wrote
+      one.</p>
   </div>
 
   <figure class="shot wide">
@@ -187,11 +190,12 @@
     <li>
       <h3>Windows plugins beside the native ones</h3>
       <p>Windows VST3s and CLAPs, Kontakt&nbsp;8 among them, load, play and
-        save their sounds like any Linux plugin, bridged by
-        <a href="#vstenv">VST&nbsp;Environment</a>.</p>
+        save their sounds like any Linux plugin. They are bridged by
+        <a href="https://github.com/robbert-vdh/yabridge">yabridge</a>, and
+        <a href="#vstenv">VST&nbsp;Environment</a> installs them.</p>
     </li>
     <li>
-      <h3>Sampled instruments, nothing to install</h3>
+      <h3>Sampled instruments</h3>
       <p>Plays SFZ, Decent Sampler and SoundFont (SF2, SF3) libraries itself,
         sorted by kind of sound. Start with
         <a href="https://github.com/dguedry/stagerig-sounds">StageRig Sounds</a>:
@@ -213,13 +217,6 @@
         splitter that gives each horn its own note of the chord you hold.</p>
     </li>
     <li>
-      <h3>A crash takes down one plugin, not the show</h3>
-      <p>Every plugin runs in its own process and restarts itself with its
-        state. A watchman restarts StageRig itself, back on the same song, and
-        a pre-show check lists anything that could go wrong first. More
-        below, under <em>On stage</em>.</p>
-    </li>
-    <li>
       <h3>Songs, parts, set lists and backing tracks</h3>
       <p>A song recalls a sound per input, a tempo, charts and tracks that
         stretch and transpose with it. Its parts, the verse, the chorus, the
@@ -234,7 +231,7 @@
         sound.</p>
     </li>
     <li>
-      <h3>Built for small buffers</h3>
+      <h3>Audio</h3>
       <p>A native PipeWire and JACK client, 128-sample blocks by default,
         parallel plugin loading, and a late-block counter in the status
         bar.</p>
@@ -243,7 +240,7 @@
 
   <div class="split">
     <div>
-      <h3 class="big">The whole plugin, on the music stand</h3>
+      <h3 class="big">The tablet page</h3>
       <p>A built-in web app changes sounds from a tablet, with no app to
         install. It also opens any loaded plugin's own interface there: the
         working editor, mirrored. Pull a drawbar on the tablet and the organ
@@ -275,17 +272,15 @@
 
   <div class="intro">
     <p class="eyebrow">On stage</p>
-    <h2>Built so that no one failure stops the sound</h2>
-    <p class="lede">StageRig runs every plugin in its own process, so a
-      plugin that crashes takes only itself down, never the show. It was built
-      that way from the start, and then tested by pulling the plugs. Each line
-      below is something that goes wrong on a stage, and what happens next.</p>
+    <h2>What happens when something fails</h2>
+    <p class="lede">Each line below is a failure we caused on purpose on the
+      test rig, and what StageRig does about it.</p>
   </div>
 
   <ul class="features">
     <li>
       <h3>A plugin crashes</h3>
-      <p>It runs in its own process, so it takes only itself down. It is
+      <p>Only that plugin stops. It is
         started again at once with its saved state, on the sound it was in,
         and nothing else stops. It is restarted up to three times in a minute, then left off
         rather than restarted for ever.</p>
@@ -353,9 +348,9 @@ sudo apt update && sudo apt install stagerig</code></pre>
   <div class="intro">
     <p class="eyebrow">The system</p>
     <h2>StageRig OS</h2>
-    <p class="lede">Not a distribution, and no ISO to download. You install
-      ordinary Ubuntu 26.04 LTS, and one package turns it into a rig for
-      playing live.</p>
+    <p class="lede">A package of settings for Ubuntu 26.04 LTS, not a
+      distribution. It configures the kernel and PipeWire for low-latency
+      audio and installs StageRig and a set of free instruments.</p>
   </div>
 
   <div class="get first">
@@ -376,7 +371,7 @@ sudo apt update && sudo apt install stagerig</code></pre>
 
   <ul class="features">
     <li>
-      <h3>A kernel that answers on time</h3>
+      <h3>Kernel</h3>
       <p>Boots with full preemption and threaded interrupts, the options
         Ubuntu Studio uses, on Ubuntu's standard kernel.</p>
     </li>
@@ -391,12 +386,12 @@ sudo apt update && sudo apt install stagerig</code></pre>
         resamples, and sound devices are never put to sleep.</p>
     </li>
     <li>
-      <h3>Nothing happens during a show</h3>
+      <h3>No background jobs</h3>
       <p>No automatic updates, no screen blanking, no sleep, no file indexer.
         You update when it suits you, with one command.</p>
     </li>
     <li>
-      <h3>Ready to play</h3>
+      <h3>What it installs</h3>
       <p>StageRig, Surge XT, setBfree, ZynAddSubFX, AVL Drumkits, reverbs and
         effects, General MIDI soundfonts, and <a href="#vstenv">VST Environment</a>.</p>
     </li>
@@ -410,21 +405,25 @@ sudo apt update && sudo apt install stagerig</code></pre>
   </ul>
 
   <blockquote class="measure">
-    <p><strong>1.3&nbsp;ms.</strong> Kontakt&nbsp;8, bridged from Windows by VST
-      Environment, played in StageRig on a PC set up by StageRig&nbsp;OS.</p>
-    <footer>The latency StageRig reported: 64 samples at 48&nbsp;kHz. The PC
+    <p><strong>64 samples at 48&nbsp;kHz, a 1.3&nbsp;ms buffer.</strong>
+      Kontakt&nbsp;8, a Windows plugin bridged by yabridge, played in StageRig
+      on a PC set up by StageRig&nbsp;OS.</p>
+    <footer>This is the buffer size StageRig ran at, not a round-trip
+      measurement: the audio interface adds its own delay on top. The PC
       runs from a spinning hard drive, not an SSD. What your computer and
-      audio interface manage will differ.</footer>
+      interface manage will differ.</footer>
   </blockquote>
 </section>
 
 <section class="product" id="vstenv">
   <div class="intro">
-    <p class="eyebrow">The bridge</p>
+    <p class="eyebrow">The installer</p>
     <h2>VST Environment</h2>
-    <p class="lede">Use your Windows plugins and instruments in Linux music
-      software. It sets up and repairs the Windows compatibility layer for
-      you, so you never have to.</p>
+    <p class="lede">Installs Windows plugins on Linux. Loading a Windows
+      plugin was already solved by Wine and yabridge. Installing and
+      licensing one often was not, because many vendors' installers and
+      licence managers fail under stock Wine. This app runs them, with the
+      fixes each one needs.</p>
   </div>
 
   <div class="triple">
@@ -447,17 +446,18 @@ sudo apt update && sudo apt install stagerig</code></pre>
 
   <div class="split">
     <div>
-      <h3 class="big">Sign in, install, play</h3>
-      <p>Plugins appear in StageRig, REAPER, Bitwig, Ardour and other hosts
-        like any native plugin, bridged by
-        <a href="https://github.com/robbert-vdh/yabridge">yabridge</a>. Your licences work as they do on Windows,
-        iLok included. No Windows, no Windows licence, and no
+      <h3 class="big">What it does</h3>
+      <p>It opens the vendor's own store app or installer, you sign in and
+        install as you would on Windows, and it registers the plugins with
+        <a href="https://github.com/robbert-vdh/yabridge">yabridge</a>. They
+        then appear in StageRig, REAPER, Bitwig, Ardour and other hosts.
+        Licences work as they do on Windows, iLok included. No Windows, no Windows licence, and no
         <a href="https://www.winehq.org/">Wine</a> to install: the app brings its own and writes only inside your home
         folder.</p>
-      <p>When a plugin needs a setting changed to work, the fix one person
-        finds is there for everyone: the app shares it as a recipe, and the
-        <a href="library.html#recipes">library</a> shows each one with a star
-        from everybody it worked for. You choose whether to use one.</p>
+      <p>When a plugin needs a setting changed to work, that fix can be
+        shared as a recipe. The <a href="library.html#recipes">library</a>
+        lists them, with a count of the people each one worked for. You
+        choose whether to use one.</p>
       <p class="links">
         <a href="https://github.com/dguedry/vstenv#what-works">What works, vendor by vendor</a>
         <a href="library.html#recipes">Recipes people shared</a>
@@ -465,7 +465,7 @@ sudo apt update && sudo apt install stagerig</code></pre>
       </p>
     </div>
     <div>
-      <p class="label">Vendors that work</p>
+      <p class="label">Vendors tested</p>
       <ul class="vendors">
         <li>Native Instruments <span>Native Access</span></li>
         <li>IK Multimedia <span>IK Product Manager</span></li>
@@ -566,7 +566,7 @@ flatpak install --user vstenv io.github.dguedry.vstenv</code></pre>
   </figure>
   <div class="own-head" id="install">
     <p class="eyebrow">Just the apps</p>
-    <h2>Keep your Linux. <span class="amber">Add the apps.</span></h2>
+    <h2>Install the apps on the Linux you have</h2>
     <p><a href="#stagerig">StageRig</a> and <a href="#vstenv">VST Environment</a> install on their own, on any recent
       Linux. Neither needs StageRig OS.</p>
   </div>
@@ -631,8 +631,7 @@ sudo pacman -Syu stagerig pipewire-jack</code></pre>
 <pre><code>sudo pacman -S stagerig-sounds</code></pre>
           </div>
           <p>It downloads the instruments (about 5 GB) and brings the
-            reverbs they play through, and a set of free plugins good enough to
-            gig with: Surge XT, Dexed, OB-Xf, Odin 2, setBfree, ZynAddSubFX, Calf, Guitarix and more.</p>
+            reverbs they play through, and a set of free plugins: Surge XT, Dexed, OB-Xf, Odin 2, setBfree, ZynAddSubFX, Calf, Guitarix and more.</p>
           <p>For more free sounds: <a href="https://freepats.zenvoid.org/">FreePats</a>
             and <a href="https://sfzinstruments.github.io/">SFZ Instruments</a>
             list free sampled instruments by kind, and
@@ -697,6 +696,66 @@ flatpak install --user vstenv io.github.dguedry.vstenv</code></pre>
         each vendor and what to do when something does not work.</p>
     </article>
   </div>
+</section>
+
+<section class="product" id="about">
+  <div class="intro">
+    <p class="eyebrow">About</p>
+    <h2>Who makes it, and how</h2>
+    <p class="lede">I'm Donnie Guedry. I have played keyboards and written
+      software for a living for almost forty years. I built StageRig because
+      I wanted this rig for my own playing, and I play it on my own
+      keyboards.</p>
+  </div>
+
+  <ul class="features">
+    <li>
+      <h3>Written with an AI assistant</h3>
+      <p>Most of the code and much of the documentation, this page included,
+        were written with Claude, Anthropic's coding assistant. I design the
+        program, decide what it does and test it. Every commit the assistant
+        helped with says so in the
+        <a href="https://github.com/dguedry/stagerig/commits/main">history</a>.
+        The program itself has no AI in it.</p>
+    </li>
+    <li>
+      <h3>How it is tested</h3>
+      <p>On my rig, with real keyboards, pedals and commercial plugins, and
+        by an automated test that runs real plugins through the engine
+        before each release. It has not yet been tested on many other
+        people's hardware.</p>
+    </li>
+    <li>
+      <h3>What it is built on</h3>
+      <p><a href="https://juce.com/">JUCE</a> for the application,
+        <a href="https://github.com/sfztools/sfizz">sfizz</a> for SFZ
+        playback, <a href="https://pipewire.org/">PipeWire</a> for audio,
+        and <a href="https://www.winehq.org/">Wine</a> and
+        <a href="https://github.com/robbert-vdh/yabridge">yabridge</a> for
+        Windows plugins. The free instruments and plugins in StageRig Sounds
+        are other people's work, credited in that package.</p>
+    </li>
+    <li>
+      <h3>Status</h3>
+      <p>Version 0.1, released often, by one developer. Try it at rehearsal
+        before you rely on it at a show.</p>
+    </li>
+    <li>
+      <h3>Known limits</h3>
+      <p>Linux only, on 64-bit Intel and AMD. It does not record or edit
+        audio. Some Windows plugins with strict copy protection do not
+        work.</p>
+    </li>
+    <li>
+      <h3>Missing something?</h3>
+      <p>If a feature you need on stage is not here,
+        <a href="https://github.com/dguedry/stagerig/discussions">say so in
+        Discussions</a> or
+        <a href="https://github.com/dguedry/stagerig/issues">open an
+        issue</a>. That is how the list of what to build next gets
+        decided.</p>
+    </li>
+  </ul>
 </section>
 
 </main>
