@@ -248,6 +248,8 @@ function card(s) {
   const actions = el('div', { class: 'sound-actions' },
     el('button', { class: 'button primary small', type: 'button', text: 'Download', onclick: (ev) => download(s, ev.currentTarget) }),
     starButton,
+    el('button', { class: 'button quiet small notes-button', type: 'button', 'aria-expanded': String(openNotes.has(s.id)),
+                   text: s.notes ? plural(s.notes, 'note') : 'Notes', title: 'What players say about this sound', onclick: () => toggleNotes(s) }),
     el('button', { class: 'button quiet small', type: 'button', text: 'Report', onclick: () => report(s) }),
     s.mine && el('button', { class: 'button quiet small', type: 'button', text: 'Edit', onclick: () => openShare(s) }),
     (s.mine || isAdmin()) && el('button', { class: 'button quiet small danger', type: 'button', text: 'Remove', onclick: () => remove(s) }),
@@ -260,7 +262,105 @@ function card(s) {
     el('div', { class: 'sound-head' }, el('h3', { text: s.name }), el('span', { class: 'pill', text: s.kind })),
     s.hidden && el('span', { class: 'flag', text: 'Hidden: only admins see this' }),
     s.about && el('p', { class: 'about', text: s.about }),
-    needs, meta, actions);
+    needs, meta, actions,
+    openNotes.has(s.id) && notesBlock(s));
+}
+
+// ---- Notes on a sound --------------------------------------------------------------------------
+// Short, plain words under a sound: how it plays, what it wants. Anyone reads
+// them; writing needs a sign-in. Whoever shared the sound may answer a note, once.
+
+const openNotes = new Set();          // the sounds whose notes are showing
+const notesOf = new Map();            // sound id -> { notes, canReply } once fetched
+
+async function toggleNotes(s) {
+  if (openNotes.has(s.id)) { openNotes.delete(s.id); render(); return; }
+  openNotes.add(s.id);
+  render();
+  await fetchNotes(s);
+}
+
+async function fetchNotes(s) {
+  try {
+    const r = await api('GET', `/sounds/${encodeURIComponent(s.id)}/notes`);
+    notesOf.set(s.id, r);
+    s.notes = r.notes.reduce((n, x) => n + (x.reply ? 2 : 1), 0);
+  } catch (e) {
+    notesOf.set(s.id, { notes: [], canReply: false, error: e.message });
+  }
+  render();
+}
+
+function noteLine(s, n, isReply) {
+  const mayRemove = n.mine || isAdmin();
+  return el('div', { class: isReply ? 'note-reply' : 'note-words' },
+    el('p', { class: 'note-who' }, el('b', { text: n.name || 'A player' }),
+      isReply ? ', who shared it' : (n.bySharer ? ' (who shared it)' : ''), ` · ${formatDate(n.createdAt)}`,
+      isAdmin() && n.uid && el('code', { text: ` ${n.uid}` })),
+    el('p', { class: 'note-text', text: n.text }),
+    el('div', { class: 'note-actions' },
+      !isReply && !n.reply && !n.mine && notesOf.get(s.id)?.canReply && el('button', { class: 'linkish', type: 'button', text: 'Answer', onclick: () => writeNote(s, n) }),
+      mayRemove && el('button', { class: 'linkish', type: 'button', text: 'Remove', onclick: () => removeNote(s, n) }),
+      session && !n.mine && el('button', { class: 'linkish', type: 'button', text: 'Report', onclick: () => reportNote(n) }),
+      isAdmin() && n.uid && !n.mine && el('button', { class: 'linkish', type: 'button', text: banned.some((b) => b.uid === n.uid) ? 'Unban writer' : 'Ban writer',
+        onclick: () => (banned.some((b) => b.uid === n.uid) ? unban(n.uid) : ban(n.uid, n.name || 'this player')) })));
+}
+
+function notesBlock(s) {
+  const got = notesOf.get(s.id);
+  if (!got) return el('div', { class: 'notes' }, el('p', { class: 'note-empty', text: 'Looking…' }));
+  const input = el('input', { type: 'text', maxlength: '500', placeholder: 'Write a note: how it plays, what it wants', 'aria-label': `A note on ${s.name}` });
+  const send = () => { const words = input.value.trim(); if (words) writeNote(s, null, words); };
+  input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') send(); });
+  return el('div', { class: 'notes' },
+    got.error && el('p', { class: 'note-empty', text: got.error }),
+    !got.error && !got.notes.length && el('p', { class: 'note-empty', text: 'No notes yet. Played it? Say how it went: what it suits, what it wants.' }),
+    ...got.notes.map((n) => el('div', { class: 'note' }, noteLine(s, n, false), n.reply && noteLine(s, n.reply, true))),
+    session && !amBanned()
+      ? el('div', { class: 'note-write' }, input, el('button', { class: 'button quiet small', type: 'button', text: 'Post', onclick: send }))
+      : el('p', { class: 'note-empty', text: session ? 'Notes are turned off for your account.' : 'Sign in to write a note.' }));
+}
+
+async function writeNote(s, answering, words) {
+  if (answering) {
+    const typed = window.prompt(`Your answer to ${answering.name || 'this note'}. It shows under the note, for everyone; one answer to a note.`);
+    if (typed === null) return;
+    words = typed.trim();
+  }
+  words = (words || '').slice(0, 500);
+  if (!words) return;
+  try {
+    await api('POST', `/sounds/${encodeURIComponent(s.id)}/notes`, answering ? { text: words, replyTo: answering.id } : { text: words });
+    status(answering ? 'Your answer is there for everyone.' : 'Thank you: your note is there for everyone.');
+    await fetchNotes(s);
+  } catch (e) {
+    status(e.message, true);
+  }
+}
+
+async function removeNote(s, n) {
+  if (!window.confirm(n.mine ? 'Remove your note?' : `Remove this note by ${n.name || 'a player'}?`)) return;
+  try {
+    await api('DELETE', `/notes/${encodeURIComponent(n.id)}`);
+    await fetchNotes(s);
+    if (isAdmin()) loadAdminData();
+  } catch (e) {
+    status(e.message, true);
+  }
+}
+
+async function reportNote(n) {
+  const reason = window.prompt('What is wrong with this note? A sentence is enough.');
+  if (reason === null) return;
+  const text = reason.trim().slice(0, 300);
+  if (!text) return;
+  try {
+    await api('POST', `/notes/${encodeURIComponent(n.id)}/report`, { reason: text });
+    status('Thank you. An admin will look at it.');
+    if (isAdmin()) loadAdminData();
+  } catch (e) {
+    status(e.message, true);
+  }
 }
 
 function renderAccount() {
@@ -306,6 +406,20 @@ function renderAdmin() {
         el('button', { class: 'button quiet small', type: 'button', text: 'Dismiss', onclick: () => dismiss(r) }),
         el('button', { class: 'button quiet small danger', type: 'button', text: reporterBanned ? 'Unban reporter' : 'Ban reporter',
                        onclick: () => (reporterBanned ? unban(r.uid) : ban(r.uid, 'the player who sent this report')) }));
+    }
+    if (r.noteId) {
+      const writerBanned = bannedUids.has(r.noteUid);
+      return el('li', {},
+        el('div', {},
+          el('span', { class: 'reason', text: r.reason }),
+          el('span', { class: 'on' }, 'On a note by ', el('b', { text: r.noteName || 'a player' }), ' under ', el('b', { text: s ? s.name : `${r.soundName || 'a sound'} (gone)` }),
+            ': “', el('span', { text: r.noteText }), `” · ${formatDate(r.createdAt)} · reported by `, el('code', { text: r.uid }))),
+        el('button', { class: 'button quiet small danger', type: 'button', text: 'Remove the note', onclick: async () => {
+          try { await api('DELETE', `/notes/${encodeURIComponent(r.noteId)}`); notesOf.delete(r.soundId); await loadAdminData(); if (s && openNotes.has(s.id)) fetchNotes(s); }
+          catch (e) { status(e.message, true); } } }),
+        el('button', { class: 'button quiet small', type: 'button', text: 'Dismiss', onclick: () => dismiss(r) }),
+        r.noteUid && el('button', { class: 'button quiet small danger', type: 'button', text: writerBanned ? 'Unban writer' : 'Ban writer',
+                                    onclick: () => (writerBanned ? unban(r.noteUid) : ban(r.noteUid, r.noteName || 'the player who wrote this note')) }));
     }
     return el('li', {},
       el('div', {},
@@ -434,7 +548,7 @@ async function ban(uid, who) {
   try {
     await api('PUT', `/admin/banned/${encodeURIComponent(uid)}`, { reason: reason.trim().slice(0, 300) });
     await loadAdminData();
-    status(`${uid} can no longer share. Their sounds stay until you hide or remove them.`);
+    status(`${uid} can no longer share or write notes. Their notes are hidden; their sounds stay until you hide or remove them.`);
   } catch (e) {
     status(e.message, true);
   }

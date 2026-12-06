@@ -123,6 +123,72 @@ ok (r.status === 400, 'a report needs a reason');
 r = await call ('POST', `/v1/sounds/${id}/report`, { body: { reason: 'x' } });
 ok (r.status === 401, 'a report needs a sign-in');
 
+// --- notes on a sound ----------------------------------------------------------------
+{
+  const carol = await signIn ('carol-' + stamp, 'Carol Dee');
+  r = await call ('GET', `/v1/sounds/${id}/notes`);
+  ok (r.status === 200 && r.data.notes.length === 0 && r.data.canReply === false, 'a sound starts with no notes, and anyone may read them');
+  r = await call ('POST', `/v1/sounds/${id}/notes`, { body: { text: 'hello' } });
+  ok (r.status === 401, 'writing a note needs a sign-in');
+  r = await call ('POST', `/v1/sounds/${id}/notes`, { token: bob.token, body: { text: '   ' } });
+  ok (r.status === 400, 'a note needs words');
+  r = await call ('POST', `/v1/sounds/${id}/notes`, { token: bob.token, body: { text: 'x'.repeat (501) } });
+  ok (r.status === 400, 'a note is 500 letters at most');
+  r = await call ('POST', `/v1/sounds/${id}/notes`, { token: bob.token, body: { text: '  Lovely with the mod wheel up.\nA bit loud. ' } });
+  ok (r.status === 201 && r.data.id && r.data.text === 'Lovely with the mod wheel up. A bit loud.' && r.data.name === 'Bob', 'a signed-in note is kept, on one line');
+  const noteId = r.data.id;
+  r = await call ('POST', `/v1/sounds/${id}/notes`, { token: carol.token, body: { text: 'I disagree', replyTo: noteId } });
+  ok (r.status === 403, 'only the sharer answers a note');
+  r = await call ('POST', `/v1/sounds/${id}/notes`, { token: alice.token, body: { text: 'Thanks: turned down in the next version.', replyTo: noteId } });
+  ok (r.status === 201, 'the sharer answers');
+  const replyId = r.data.id;
+  r = await call ('POST', `/v1/sounds/${id}/notes`, { token: alice.token, body: { text: 'And again', replyTo: noteId } });
+  ok (r.status === 409, 'a note has one answer');
+  r = await call ('POST', `/v1/sounds/${id}/notes`, { token: alice.token, body: { text: 'To an answer', replyTo: replyId } });
+  ok (r.status === 404, 'an answer is not answered');
+  r = await call ('POST', `/v1/sounds/${id}/notes`, { token: carol.token, body: { text: 'Second note' } });
+  const carolNote = r.data.id;
+  r = await call ('GET', `/v1/sounds/${id}/notes`, { token: bob.token });
+  ok (r.status === 200 && r.data.notes.length === 2 && r.data.notes[0].id === noteId && r.data.notes[0].mine === true && r.data.notes[0].bySharer === false
+      && r.data.notes[0].reply && r.data.notes[0].reply.bySharer === true && r.data.notes[0].reply.mine === false && r.data.notes[1].mine === false
+      && r.data.notes[0].uid === undefined && r.data.canReply === false, 'notes come oldest first, each with its answer, and say which are yours');
+  r = await call ('GET', `/v1/sounds/${id}/notes`, { token: alice.token });
+  ok (r.data.canReply === true, 'the sharer is told they may answer');
+  r = await call ('GET', '/v1/sounds');
+  ok (r.data.sounds.find ((x) => x.id === id).notes === 3, 'the sound says how many notes it has');
+  r = await call ('DELETE', `/v1/notes/${noteId}`, { token: carol.token });
+  ok (r.status === 403, 'only its writer removes a note');
+  r = await call ('POST', `/v1/notes/${carolNote}/report`, { token: bob.token, body: { reason: 'rude' } });
+  ok (r.status === 201, 'a note can be reported');
+  r = await call ('POST', `/v1/notes/${carolNote}/report`, { body: { reason: 'rude' } });
+  ok (r.status === 401, 'reporting a note needs a sign-in');
+  const keeper = await signIn ('admin-1', 'Keeper');
+  if (keeper.admin) {
+    r = await call ('GET', '/v1/admin/reports', { token: keeper.token });
+    const rep = r.data.reports.find ((x) => x.noteId === carolNote);
+    ok (rep && rep.noteText === 'Second note' && rep.noteUid === carol.uid && rep.soundId === id, 'the keepers see the reported note, its words and who wrote it');
+    r = await call ('GET', `/v1/sounds/${id}/notes`, { token: keeper.token });
+    ok (r.data.notes[1].uid === carol.uid, 'a keeper sees who wrote each note');
+    r = await call ('PUT', `/v1/admin/banned/${carol.uid}`, { token: keeper.token, body: { reason: 'test' } });
+    r = await call ('GET', `/v1/sounds/${id}/notes`);
+    const listed = await call ('GET', '/v1/sounds');
+    ok (r.data.notes.length === 1 && listed.data.sounds.find ((x) => x.id === id).notes === 2, 'a banned account\'s notes are not shown or counted');
+    r = await call ('POST', `/v1/sounds/${id}/notes`, { token: carol.token, body: { text: 'Still here' } });
+    ok (r.status === 403, 'a banned account cannot write notes');
+    await call ('DELETE', `/v1/admin/banned/${carol.uid}`, { token: keeper.token });
+    r = await call ('DELETE', `/v1/notes/${carolNote}`, { token: keeper.token });
+    ok (r.status === 200, 'a keeper removes any note');
+  }
+  else await call ('DELETE', `/v1/notes/${carolNote}`, { token: carol.token });
+  r = await call ('DELETE', `/v1/notes/${noteId}`, { token: bob.token });
+  ok (r.status === 200, 'its writer removes a note');
+  r = await call ('GET', `/v1/sounds/${id}/notes`);
+  const after = await call ('GET', '/v1/sounds');
+  ok (r.data.notes.length === 0 && after.data.sounds.find ((x) => x.id === id).notes === 0, 'and its answer goes with it');
+  r = await call ('GET', '/v1/sounds/nosuchsound/notes');
+  ok (r.status === 404, 'no notes for a sound that is not there');
+}
+
 // --- editing -----------------------------------------------------------------------
 r = await call ('PATCH', `/v1/sounds/${id}`, { token: alice.token, body: { name: 'Renamed ' + stamp, about: 'Better words' } });
 ok (r.status === 200, 'the owner renames it');

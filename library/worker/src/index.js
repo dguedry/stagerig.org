@@ -185,7 +185,7 @@ async function verifyGoogle (env, token) {
 function soundOut (row, { admin = false, session = null, starred = new Set(), } = {}) {
   const s = { id: row.id, name: row.name, kind: row.kind, about: row.about, plugins: JSON.parse (row.plugins || '[]'),
               size: row.size, uploaderName: row.uploader_name, licence: row.licence, stagerigVersion: row.stagerig_version,
-              createdAt: row.created_at, downloads: row.downloads, stars: row.stars };
+              createdAt: row.created_at, downloads: row.downloads, stars: row.stars, notes: row.notes || 0 };
   if (row.updated_at) s.updatedAt = row.updated_at;
   if (admin) { s.hidden = !!row.hidden; s.uploaderUid = row.uploader_uid; }   // to ban a sharer from their sound
   if (session) { s.starred = starred.has (row.id); s.mine = row.uploader_uid === session.uid; }
@@ -291,6 +291,7 @@ async function deleteSound (request, env, id) {
   await env.FILES.delete (`sounds/${id}.stagerig-sound`);
   await env.DB.batch ([ env.DB.prepare ('DELETE FROM sounds WHERE id = ?').bind (id),
                         env.DB.prepare ('DELETE FROM stars WHERE sound_id = ?').bind (id),
+                        env.DB.prepare ('DELETE FROM notes WHERE sound_id = ?').bind (id),
                         env.DB.prepare ('DELETE FROM reports WHERE sound_id = ?').bind (id) ]);
   return json ({ ok: true });
 }
@@ -313,6 +314,83 @@ async function report (request, env, id) {
   const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
   const reason = str (body.reason, 300, 'The reason', { required: true });
   await env.DB.prepare ('INSERT INTO reports (id, sound_id, uid, reason, created_at) VALUES (?,?,?,?,?)').bind (randomId(), id, session.uid, reason, now()).run();
+  return json ({ ok: true }, 201);
+}
+
+// ---- Notes on a sound ---------------------------------------------------------------
+// Short, plain text under a sound: how it plays, what it wants. Anyone reads
+// them; writing needs a sign-in. Whoever shared the sound may answer a note,
+// once; nobody else answers, so it never becomes a thread. A banned account's
+// notes are not shown.
+
+const NOTES_A_DAY = 20;
+const NOTE_LETTERS = 500;
+
+async function recountNotes (env, soundId) {
+  await env.DB.prepare ('UPDATE sounds SET notes = (SELECT COUNT(*) FROM notes WHERE sound_id = ? AND uid NOT IN (SELECT uid FROM banned)) WHERE id = ?').bind (soundId, soundId).run();
+}
+
+async function listNotes (request, env, soundId) {
+  const session = await sessionOf (request, env);
+  const admin = session ? await isAdmin (env, session.uid) : false;
+  const sound = await env.DB.prepare ('SELECT uploader_uid, hidden FROM sounds WHERE id = ?').bind (soundId).first();
+  if (!sound || (sound.hidden && !admin)) throw new Fail (404, 'There is no such sound');
+  const rows = (await env.DB.prepare ('SELECT * FROM notes WHERE sound_id = ? AND uid NOT IN (SELECT uid FROM banned) ORDER BY created_at LIMIT 500').bind (soundId).all()).results;
+  const out = (n) => {
+    const o = { id: n.id, name: n.name, text: n.text, createdAt: n.created_at, bySharer: n.uid === sound.uploader_uid };
+    if (session) o.mine = n.uid === session.uid;
+    if (admin) o.uid = n.uid;
+    return o;
+  };
+  const notes = [];
+  const byId = new Map();
+  for (const n of rows) if (!n.reply_to) { const o = out (n); byId.set (n.id, o); notes.push (o); }
+  for (const n of rows) if (n.reply_to && byId.has (n.reply_to)) byId.get (n.reply_to).reply = out (n);
+  return json ({ notes, canReply: !!session && session.uid === sound.uploader_uid });
+}
+
+async function addNote (request, env, soundId) {
+  const session = await needSession (request, env);
+  if (await isBanned (env, session.uid)) throw new Fail (403, 'This account cannot write notes');
+  const sound = await env.DB.prepare ('SELECT uploader_uid FROM sounds WHERE id = ? AND hidden = 0').bind (soundId).first();
+  if (!sound) throw new Fail (404, 'There is no such sound');
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const words = str (body.text, NOTE_LETTERS, 'The note', { required: true }).replace (/\s*\n\s*/g, ' ');
+  const replyTo = str (body.replyTo, 40, 'The note answered');
+  if (replyTo) {
+    if (session.uid !== sound.uploader_uid) throw new Fail (403, 'Only whoever shared the sound can answer a note');
+    const to = await env.DB.prepare ("SELECT id FROM notes WHERE id = ? AND sound_id = ? AND reply_to = ''").bind (replyTo, soundId).first();
+    if (!to) throw new Fail (404, 'There is no such note to answer');
+    if (await env.DB.prepare ('SELECT 1 FROM notes WHERE reply_to = ?').bind (replyTo).first()) throw new Fail (409, 'That note has its answer already');
+  }
+  const since = new Date (Date.now() - 86400000).toISOString();
+  const today = await env.DB.prepare ('SELECT COUNT(*) AS n FROM notes WHERE uid = ? AND created_at > ?').bind (session.uid, since).first();
+  if (today.n >= NOTES_A_DAY) throw new Fail (429, `That is ${NOTES_A_DAY} notes in a day: write the rest tomorrow`);
+  const id = randomId();
+  const at = now();
+  await env.DB.prepare ('INSERT INTO notes (id, sound_id, uid, name, text, reply_to, created_at) VALUES (?,?,?,?,?,?,?)').bind (id, soundId, session.uid, session.name, words, replyTo, at).run();
+  await recountNotes (env, soundId);
+  return json ({ id, name: session.name, text: words, createdAt: at }, 201);
+}
+
+async function deleteNote (request, env, id) {
+  const session = await needSession (request, env);
+  const row = await env.DB.prepare ('SELECT uid, sound_id FROM notes WHERE id = ?').bind (id).first();
+  if (!row) throw new Fail (404, 'There is no such note');
+  if (row.uid !== session.uid && !(await isAdmin (env, session.uid))) throw new Fail (403, 'Only whoever wrote it can remove it');
+  await env.DB.batch ([ env.DB.prepare ('DELETE FROM notes WHERE id = ? OR reply_to = ?').bind (id, id),
+                        env.DB.prepare ('DELETE FROM reports WHERE note_id = ?').bind (id) ]);
+  await recountNotes (env, row.sound_id);
+  return json ({ ok: true });
+}
+
+async function reportNote (request, env, id) {
+  const session = await needSession (request, env);
+  const row = await env.DB.prepare ('SELECT sound_id FROM notes WHERE id = ?').bind (id).first();
+  if (!row) throw new Fail (404, 'There is no such note');
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const reason = str (body.reason, 300, 'The reason', { required: true });
+  await env.DB.prepare ('INSERT INTO reports (id, sound_id, note_id, uid, reason, created_at) VALUES (?,?,?,?,?,?)').bind (randomId(), row.sound_id, id, session.uid, reason, now()).run();
   return json ({ ok: true }, 201);
 }
 
@@ -617,9 +695,11 @@ async function me (request, env) {
 
 async function adminReports (request, env) {
   await needAdmin (request, env);
-  const rows = (await env.DB.prepare ('SELECT r.id, r.sound_id, r.recipe_id, s.name AS sound_name, c.name AS recipe_name, r.uid, r.reason, r.created_at FROM reports r LEFT JOIN sounds s ON s.id = r.sound_id LEFT JOIN recipes c ON c.id = r.recipe_id ORDER BY r.created_at DESC LIMIT 500').all()).results;
+  const rows = (await env.DB.prepare ('SELECT r.id, r.sound_id, r.recipe_id, r.note_id, s.name AS sound_name, c.name AS recipe_name, n.text AS note_text, n.name AS note_name, n.uid AS note_uid, r.uid, r.reason, r.created_at FROM reports r LEFT JOIN sounds s ON s.id = r.sound_id LEFT JOIN recipes c ON c.id = r.recipe_id LEFT JOIN notes n ON n.id = r.note_id ORDER BY r.created_at DESC LIMIT 500').all()).results;
   return json ({ reports: rows.map ((r) => r.recipe_id
     ? { id: r.id, recipeId: r.recipe_id, recipeName: r.recipe_name || '(removed)', uid: r.uid, reason: r.reason, createdAt: r.created_at }
+    : r.note_id
+    ? { id: r.id, soundId: r.sound_id, soundName: r.sound_name || '(removed)', noteId: r.note_id, noteText: r.note_text || '(removed)', noteName: r.note_name || '', noteUid: r.note_uid || '', uid: r.uid, reason: r.reason, createdAt: r.created_at }
     : { id: r.id, soundId: r.sound_id, soundName: r.sound_name || '(removed)', uid: r.uid, reason: r.reason, createdAt: r.created_at }) });
 }
 
@@ -643,6 +723,8 @@ async function adminBan (request, env, uid, on) {
     await env.DB.prepare ('INSERT OR REPLACE INTO banned (uid, reason, created_at) VALUES (?,?,?)').bind (uid, str (body.reason, 300, 'The reason'), now()).run();
   }
   else await env.DB.prepare ('DELETE FROM banned WHERE uid = ?').bind (uid).run();
+  // Their notes go from sight with the ban, and come back without it: the counts follow.
+  await env.DB.prepare ('UPDATE sounds SET notes = (SELECT COUNT(*) FROM notes WHERE sound_id = sounds.id AND uid NOT IN (SELECT uid FROM banned)) WHERE id IN (SELECT sound_id FROM notes WHERE uid = ?)').bind (uid).run();
   return json ({ ok: true });
 }
 
@@ -740,6 +822,10 @@ const routes = [
   ['PUT',    /^\/v1\/sounds\/([A-Za-z0-9]+)\/star$/, (q, e, m) => star (q, e, m[1], true)],
   ['DELETE', /^\/v1\/sounds\/([A-Za-z0-9]+)\/star$/, (q, e, m) => star (q, e, m[1], false)],
   ['POST',   /^\/v1\/sounds\/([A-Za-z0-9]+)\/report$/, (q, e, m) => report (q, e, m[1])],
+  ['GET',    /^\/v1\/sounds\/([A-Za-z0-9]+)\/notes$/, (q, e, m) => listNotes (q, e, m[1])],
+  ['POST',   /^\/v1\/sounds\/([A-Za-z0-9]+)\/notes$/, (q, e, m) => addNote (q, e, m[1])],
+  ['DELETE', /^\/v1\/notes\/([A-Za-z0-9]+)$/,       (q, e, m) => deleteNote (q, e, m[1])],
+  ['POST',   /^\/v1\/notes\/([A-Za-z0-9]+)\/report$/, (q, e, m) => reportNote (q, e, m[1])],
   ['GET',    /^\/v1\/recipes$/,                      (q, e) => listRecipes (q, e)],
   ['GET',    /^\/v1\/recipes\/table$/,                (q, e) => recipeTable (q, e)],
   ['POST',   /^\/v1\/recipes$/,                      (q, e) => shareRecipe (q, e)],

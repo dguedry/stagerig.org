@@ -26,6 +26,7 @@ In development it is `http://127.0.0.1:8787/v1` (`wrangler dev` in `worker/`).
 | `updatedAt` | string | ISO 8601, UTC; only once the sharer has replaced it (`PUT`) |
 | `downloads` | int | counted by the Worker on each file fetch |
 | `stars` | int | how many players starred it |
+| `notes` | int | how many notes and answers are under it (a banned account's are not counted) |
 | `starred` | bool | only when signed in: whether you did |
 | `hidden` | bool | only for admins: a hidden sound is listed to admins alone |
 | `uploaderUid` | string | only for admins, to ban a sharer from their sound |
@@ -102,6 +103,10 @@ to step 2 also carries `devCode`.
 | `PUT /v1/sounds/{id}/star` | sign-in | stars it (again is fine) |
 | `DELETE /v1/sounds/{id}/star` | sign-in | un-stars it |
 | `POST /v1/sounds/{id}/report` | sign-in | `{ reason }` (1-300) |
+| `GET /v1/sounds/{id}/notes` | – | `{ notes: [{ id, name, text, createdAt, bySharer, mine?, uid?, reply? }], canReply }`, oldest first. `reply` is the one answer the sound's sharer gave, in the same shape; `mine` only when signed in; `uid` only for admins; `canReply`: you shared the sound. A banned account's notes are left out |
+| `POST /v1/sounds/{id}/notes` | sign-in, not banned | `{ text }` (1-500, kept on one line), or `{ text, replyTo }` from the sound's sharer: the one answer to that note (403 from anyone else, 409 when it has one). 20 a day. Answers `{ id, name, text, createdAt }`, 201 |
+| `DELETE /v1/notes/{id}` | its writer, or admin | removes the note, and its answer with it |
+| `POST /v1/notes/{id}/report` | sign-in | `{ reason }` (1-300); comes back from `GET /v1/admin/reports` with `noteId`, `noteText`, `noteName`, `noteUid` beside the sound's |
 | `GET /v1/me` | sign-in | `{ uid, name, admin, banned }` |
 | `GET /v1/admin/reports` | admin | `{ reports: [{ id, soundId, soundName, uid, reason, createdAt }] }` |
 | `DELETE /v1/admin/reports/{id}` | admin | dismisses it |
@@ -176,9 +181,9 @@ set, else StageRig's.
 
 ## Tables (D1; worker/schema.sql)
 
-`sounds`, `stars`, `reports`, `admins`, `banned`, `recipes`, `recipe_votes`,
+`sounds`, `stars`, `notes` (id, sound_id, uid, name, text, reply_to, created_at), `reports`, `admins`, `banned`, `recipes`, `recipe_votes`,
 `email_users` (uid, name), `email_logins` (a code asked for, kept a day at most),
 `checkins` (install hash, day, version, distro), `library_state` (small facts: the newest release, a mail pause)
 -- the fields above, in snake_case. `sounds.plugins` is the JSON array as
 text; `recipes.settings` and `recipes.env` likewise. A report has either a
-`sound_id` or a `recipe_id`.
+`sound_id` or a `recipe_id`; one on a note has the note's `sound_id` and a `note_id`.

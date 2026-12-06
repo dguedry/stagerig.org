@@ -151,3 +151,18 @@ button.button.star.on { border-color: var(--amber); color: var(--amber); }
 #email-panel { margin: 0 0 24px; }
 #email-step-1, #email-step-2 { display: grid; gap: 14px; }
 #email-code { font: 22px/1.4 var(--mono); letter-spacing: 4px; max-width: 11em; }
+
+/* Notes under a sound */
+.sound .notes { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.sound .note { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.sound .note-who { margin: 0; color: #7f93a8; font-size: 13px; }
+.sound .note-who b { color: var(--soft); font-weight: 500; }
+.sound .note-text { margin: 2px 0 0; color: var(--text); font-size: 15px; overflow-wrap: anywhere; }
+.sound .note-reply { margin-left: 14px; padding-left: 12px; border-left: 3px solid var(--line); }
+.sound .note-actions { display: flex; gap: 14px; margin-top: 4px; }
+.sound .note-actions:empty { display: none; }
+.sound .linkish { background: none; border: 0; padding: 0; color: #7f93a8; font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
+.sound .linkish:hover { color: var(--white); }
+.sound .note-empty { margin: 0; color: #7f93a8; font-size: 14px; }
+.sound .note-write { display: flex; gap: 8px; }
+.sound .note-write input { flex: 1; min-width: 0; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: none; color: var(--text); font: inherit; font-size: 15px; }
