@@ -235,7 +235,7 @@ function card(s) {
   const plugins = (s.plugins || []).filter((p) => p && p.name);
 
   const needs = plugins.length
-    ? el('p', { class: 'needs' }, el('span', { class: 'label', text: 'Plays through' }),
+    ? el('p', { class: 'needs' }, el('span', { class: 'label', text: isEffects(s) ? 'Its effects' : 'Plays through' }),
         ...plugins.map(needOf))
     : el('p', { class: 'needs' }, el('span', { class: 'label', text: 'Plays through' }),
         el('span', { class: 'one', text: 'nothing to install: StageRig’s own instruments' }));
