@@ -78,7 +78,7 @@
       <button class="button small" type="button" id="email-button" hidden>Sign in with email</button>
       <span class="soon" id="soon" hidden>Signing in to share and star opens soon.</span>
       <span class="who" id="who" hidden></span>
-      <button class="button primary small" type="button" id="share-button" hidden>Share a sound</button>
+      <button class="button primary small" type="button" id="share-button" hidden>Share a sound or effects</button>
       <button class="button small" type="button" id="sign-out" hidden>Sign out</button>
     </div>
   </div>
@@ -135,14 +135,20 @@
   <p class="rig-note" id="sounds-note">On the rig: <b>+ Add instrument &#9656; Ready sound &#9656; Open a sound
     file…</b> opens a downloaded file into the program you are on. A sound plays
     through the plugins its card lists; an instrument whose plugin you do not have is kept and
-    plays once the plugin is installed, an effect is left out, and StageRig says so.</p>
+    plays once the plugin is installed, an effect is left out, and StageRig says so.
+    A card marked <b>Effects</b> is a set of effects kept as it was set, with its
+    knobs: get it inside StageRig, under <b>+ Add effect &#9656; Ready effects &#9656;
+    Community library…</b>, or download it here and open it with <b>Open an effects
+    file…</b> in the same menu. It goes on an instrument, a sound, an input, a send
+    or an output.</p>
 
   <section class="share-panel" id="share-panel" hidden aria-labelledby="share-title">
     <div>
       <h3 id="share-title">Share a sound</h3>
       <p id="share-help">Save a sound as a ready sound in StageRig (<b>+ Add instrument &#9656; Ready sound &#9656;
         Save this sound as a ready sound…</b>), then choose that file here. It lands in <b>My sounds</b>,
-        beside StageRig's settings.</p>
+        beside StageRig's settings. A set of effects is kept with <b>+ Add effect &#9656;
+        Ready effects &#9656; Keep these effects…</b> and lands in <b>My effects</b>.</p>
       <p>What you share is placed in the public domain: anyone may use it,
         change it and pass it on, for anything, without asking. Share only
         sounds you made yourself. A plugin's saved settings are yours to share;
@@ -152,8 +158,8 @@
     <form id="share-form" class="share-form" novalidate>
       <label class="file-field" id="file-field">
         <span id="file-label">Sound file</span>
-        <input type="file" id="file" accept=".stagerig-sound,application/json">
-        <span class="file-name" id="file-name">Choose a .stagerig-sound file…</span>
+        <input type="file" id="file" accept=".stagerig-sound,.stagerig-effects,application/json">
+        <span class="file-name" id="file-name">Choose a .stagerig-sound or .stagerig-effects file…</span>
       </label>
       <label>
         <span>Name <small id="name-count"></small></span>

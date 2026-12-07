@@ -94,9 +94,9 @@ to step 2 also carries `devCode`.
 
 | call | needs | does |
 |---|---|---|
-| `GET /v1/sounds` | – | `{ "sounds": [...] }`, newest first, up to 1000; hidden ones only for an admin, `starred` and `mine` only when signed in |
+| `GET /v1/sounds` | – | `{ "sounds": [...] }`, newest first, up to 1000; sounds alone, `?what=effects` the sets of effects alone, `?what=all` both (each entry says its `what`: `sound` or `effects`); hidden ones only for an admin, `starred` and `mine` only when signed in |
 | `GET /v1/sounds/{id}/file` | – | the file, `application/json`, as an attachment named after the sound; counts a download |
-| `POST /v1/sounds` | sign-in, not banned | `{ name, kind, about, plugins, stagerigVersion, file }` where `file` is the sound's JSON text; → `{ "id" }`. At most 30 shares a day each |
+| `POST /v1/sounds` | sign-in, not banned | `{ name, kind, about, plugins, stagerigVersion, file }` where `file` is the sound's JSON text, or a set of effects' (a `.stagerig-effects`: `stagerigEffects: 1` and its `effects`; the file itself says which, and the kind is then one of the kinds of effects: EQ and tone, Dynamics, Reverb and delay, Chorus and movement, Guitar and bass, Vocal, Other); → `{ "id" }`. At most 30 shares a day each |
 | `PUT /v1/sounds/{id}` | owner, not banned | the same body as `POST /v1/sounds`: a newer version in place of the sound. The file, name, kind, about, plugins, size and version change; the id, sharer, `createdAt`, stars and downloads stay, and `updatedAt` is set; → `{ "ok": true }` |
 | `PATCH /v1/sounds/{id}` | owner, or admin | owner: `{ name?, kind?, about? }`; admin: also `{ hidden? }` |
 | `DELETE /v1/sounds/{id}` | owner, or admin | removes it and its file |

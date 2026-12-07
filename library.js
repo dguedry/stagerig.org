@@ -24,6 +24,10 @@ const SESSION_KEY = 'stagerig-library-session';
 // StageRig's twelve kinds, in its order.
 const KINDS = ['Pianos & Keys', 'Organs', 'Guitars', 'Bass', 'Strings', 'Woodwinds',
                'Brass', 'Mallets & Bells', 'Drums & Percussion', 'Synths', 'Voices', 'Other'];
+// A set of effects kept as it was set (a .stagerig-effects file) is shared beside the sounds; each entry says its `what`.
+const EFFECT_KINDS = ['EQ and tone', 'Dynamics', 'Reverb and delay', 'Chorus and movement', 'Guitar and bass', 'Vocal', 'Other'];
+const isEffects = (s) => !!s && s.what === 'effects';
+const kindsFor = (effects) => effects ? EFFECT_KINDS : KINDS;
 
 const MAX_FILE = 1024 * 1024;       // a sound is a few KB; a megabyte is a plugin state gone wrong
 
@@ -95,7 +99,7 @@ function plural(n, word) {
 // A file name a browser will save: the sound's name with the risky characters out.
 function fileNameFor(sound) {
   const clean = sound.name.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'sound';
-  return `${clean}.stagerig-sound`;
+  return `${clean}${isEffects(sound) ? '.stagerig-effects' : '.stagerig-sound'}`;
 }
 
 // ---- Talking to the library ----------------------------------------------------------------
@@ -150,7 +154,7 @@ async function loadSounds(message = '') {
   const here = () => view === 'sounds';           // the status line belongs to the view that is showing
   if (here()) status('Loading the sounds…');
   try {
-    const data = await api('GET', '/sounds');
+    const data = await api('GET', '/sounds?what=all');
     sounds = (data.sounds || []).slice();
     sounds.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     if (here()) status('');
@@ -180,7 +184,7 @@ async function loadAdminData() {
 
 function renderKinds() {
   const bar = $('kinds');
-  bar.replaceChildren(...['All', ...KINDS].map((kind) =>
+  bar.replaceChildren(...['All', ...KINDS, 'Effects'].map((kind) =>
     el('button', {
       type: 'button', role: 'tab', 'aria-selected': String(kind === kindFilter), text: kind,
       onclick: () => { kindFilter = kind; renderKinds(); render(); },
@@ -188,9 +192,11 @@ function renderKinds() {
 }
 
 function matches(sound) {
-  if (kindFilter !== 'All' && sound.kind !== kindFilter) return false;
+  // A kind's tab is that kind of sound; Effects is every set of effects (theirs have kinds of their own)
+  if (kindFilter === 'Effects') { if (!isEffects(sound)) return false; }
+  else if (kindFilter !== 'All' && (isEffects(sound) || sound.kind !== kindFilter)) return false;
   if (!searchText) return true;
-  const hay = [sound.name, sound.about, sound.uploaderName, sound.kind,
+  const hay = [sound.name, sound.about, sound.uploaderName, sound.kind, isEffects(sound) ? 'effects' : '',
                ...(sound.plugins || []).flatMap((p) => [p.name, p.maker])]
     .join(' ').toLowerCase();
   return searchText.split(/\s+/).every((word) => hay.includes(word));
@@ -259,7 +265,7 @@ function card(s) {
       : el('button', { class: 'button quiet small danger', type: 'button', text: 'Ban sharer', onclick: () => ban(s.uploaderUid, s.uploaderName || 'this player') })));
 
   return el('li', { class: `sound${s.hidden ? ' is-hidden' : ''}`, 'data-id': s.id },
-    el('div', { class: 'sound-head' }, el('h3', { text: s.name }), el('span', { class: 'pill', text: s.kind })),
+    el('div', { class: 'sound-head' }, el('h3', { text: s.name }), el('span', { class: 'pill', text: isEffects(s) ? `Effects: ${s.kind}` : s.kind })),
     s.hidden && el('span', { class: 'flag', text: 'Hidden: only admins see this' }),
     s.about && el('p', { class: 'about', text: s.about }),
     needs, meta, actions,
@@ -649,8 +655,8 @@ function formError(text) {
   p.hidden = !text;
 }
 
-function fillKinds(selected) {
-  $('kind').replaceChildren(...KINDS.map((k) => el('option', { value: k, text: k, selected: k === selected })));
+function fillKinds(selected, effects = false) {
+  $('kind').replaceChildren(...kindsFor(effects).map((k) => el('option', { value: k, text: k, selected: k === selected })));
 }
 
 function updateCounts() {
@@ -664,17 +670,17 @@ function openShare(s = null) {
   shareFile = null;
   formError('');
   $('share-panel').hidden = false;
-  $('file-label').textContent = s ? 'A newer version of it (optional)' : 'Sound file';
+  $('file-label').textContent = s ? 'A newer version of it (optional)' : 'Sound or effects file';
   $('licence-field').hidden = !!s;          // shown again once a new file is chosen
-  $('share-title').textContent = s ? `Change "${s.name}"` : 'Share a sound';
+  $('share-title').textContent = s ? `Change "${s.name}"` : 'Share a sound or a set of effects';
   $('share-help').hidden = !!s;
   $('submit').textContent = s ? 'Save the changes' : 'Share it';
   $('file').value = '';
-  $('file-name').textContent = s ? 'Keep the file it has, or choose a .stagerig-sound file to put in its place…' : 'Choose a .stagerig-sound file…';
+  $('file-name').textContent = s ? `Keep the file it has, or choose a ${isEffects(s) ? '.stagerig-effects' : '.stagerig-sound'} file to put in its place…` : 'Choose a .stagerig-sound or .stagerig-effects file…';
   $('name').value = s ? s.name : '';
   $('about').value = s ? (s.about || '') : '';
   $('licence').checked = false;
-  fillKinds(s ? s.kind : 'Other');
+  fillKinds(s ? s.kind : 'Other', isEffects(s));
   $('plugins-line').textContent = '';
   updateCounts();
   $('share-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -706,25 +712,30 @@ async function chooseFile(file) {
     formError('That is not a StageRig sound file.');
     return;
   }
-  if (!sound || typeof sound !== 'object' || !(sound.stagerigSound >= 1) || !sound.program || typeof sound.program !== 'object') {
-    formError('That is not a StageRig sound file.');
+  const effects = !!sound && typeof sound === 'object' && sound.stagerigEffects >= 1 && Array.isArray(sound.effects) && sound.effects.length > 0;
+  if (!effects && (!sound || typeof sound !== 'object' || !(sound.stagerigSound >= 1) || !sound.program || typeof sound.program !== 'object')) {
+    formError('That is not a StageRig sound or effects file.');
     return;
   }
-  if (sound.stagerigSound > 1) {
+  if (editing && isEffects(editing) !== effects) {
+    formError(effects ? 'That is a set of effects: a sound is replaced by a sound.' : 'That is a sound: a set of effects is replaced by a set of effects.');
+    return;
+  }
+  if (sound.stagerigSound > 1 || sound.stagerigEffects > 1) {
     formError('That sound was saved by a newer StageRig than this page knows. Update the page, or share it from StageRig.');
     return;
   }
-  shareFile = { sound, text, plugins: pluginsIn(sound.program) };
+  shareFile = { sound, text, effects, plugins: pluginsIn(effects ? { effects: sound.effects } : sound.program) };
   $('licence').checked = false;
   $('licence-field').hidden = false;
   if (!editing) {           // a change keeps the listed name, kind and sentence unless they are edited
-    $('name').value = String(sound.name || file.name.replace(/\.stagerig-sound$/i, '')).slice(0, 60);
+    $('name').value = String(sound.name || file.name.replace(/\.stagerig-(sound|effects)$/i, '')).slice(0, 60);
     $('about').value = String(sound.about || '').slice(0, 300);
-    fillKinds(KINDS.includes(sound.kind) ? sound.kind : 'Other');
+    fillKinds(kindsFor(effects).includes(sound.kind) ? sound.kind : 'Other', effects);
     updateCounts();
   }
   const names = shareFile.plugins.map((p) => p.name);
-  $('plugins-line').replaceChildren('Plays through: ', el('b', { text: names.length ? names.join(', ') : 'StageRig’s own instruments only' }));
+  $('plugins-line').replaceChildren(effects ? 'Its effects: ' : 'Plays through: ', el('b', { text: names.length ? names.join(', ') : 'StageRig’s own instruments only' }));
 }
 
 async function submitShare(ev) {
@@ -733,9 +744,9 @@ async function submitShare(ev) {
   const name = $('name').value.trim();
   const kind = $('kind').value;
   const about = $('about').value.trim();
-  if (!name) return formError('Give the sound a name.');
+  if (!name) return formError('Give it a name.');
   if (name.length > 60) return formError('The name is too long: 60 characters at most.');
-  if (!KINDS.includes(kind)) return formError('Choose a kind.');
+  if (!kindsFor(shareFile ? shareFile.effects : isEffects(editing)).includes(kind)) return formError('Choose a kind.');
   if (about.length > 300) return formError('The sentence is too long: 300 characters at most.');
 
   const form = $('share-form');
@@ -747,14 +758,15 @@ async function submitShare(ev) {
       Object.assign(editing, { name, kind, about });
       done = `"${name}" is updated.`;
     } else {
-      if (!shareFile) return formError('Choose the sound file first.');
-      if (!$('licence').checked) return formError('Tick the box: the library only takes sounds their makers place in the public domain.');
+      if (!shareFile) return formError('Choose the file first.');
+      if (!$('licence').checked) return formError('Tick the box: the library only takes what its makers place in the public domain.');
 
       // The file carries its own name, kind and sentence: write the edited
       // ones back so the file and the listing agree.
       const sound = { ...shareFile.sound, name, kind };
       if (about) sound.about = about; else delete sound.about;
       if (sound.program && typeof sound.program === 'object') sound.program = stripPaths({ ...sound.program, name });
+      if (shareFile.effects) sound.effects = stripPaths({ effects: sound.effects }).effects;
       const file = JSON.stringify(sound);
       if (new Blob([file]).size >= MAX_FILE) return formError('That file is over 1 MB.');
 

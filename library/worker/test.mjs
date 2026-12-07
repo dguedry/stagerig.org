@@ -225,6 +225,33 @@ f = await call ('GET', `/v1/sounds/${id}/file`, { raw: true });
 ok (f.status === 200 && await f.text() === soundFile2, 'the file is the new one');
 r = await call ('DELETE', `/v1/sounds/${id}/star`, { token: bob.token });
 
+// Sets of effects: shared beside the sounds, told apart by the file itself
+const fxFile = JSON.stringify ({ stagerigEffects: 1, name: 'Bright', kind: 'EQ and tone', effects: [{ plugin: { name: 'Calf Equalizer 5 Band' } }], mappings: [], panel: [] });
+const fxEntry = { name: 'Bright ' + stamp, kind: 'EQ and tone', about: 'Two knobs', stagerigVersion: '0.1.149', plugins: [{ name: 'Calf Equalizer 5 Band', format: 'LV2' }], file: fxFile };
+r = await call ('POST', '/v1/sounds', { token: alice.token, body: fxEntry });
+ok (r.status === 201 && r.data.id, 'a set of effects is shared');
+const fxId = r.data.id;
+r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...fxEntry, kind: 'Synths' } });
+ok (r.status === 400, 'a set of effects takes a kind of effects, not of sound');
+r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...fxEntry, file: JSON.stringify ({ stagerigEffects: 1, effects: [] }) } });
+ok (r.status === 400, 'a set of no effects is refused');
+r = await call ('GET', '/v1/sounds');
+ok (!r.data.sounds.some ((x) => x.id === fxId) && r.data.sounds.every ((x) => x.what === 'sound'), 'the plain list is sounds alone, as an older StageRig expects');
+r = await call ('GET', '/v1/sounds?what=effects');
+ok (r.data.sounds.some ((x) => x.id === fxId && x.what === 'effects') && r.data.sounds.every ((x) => x.what === 'effects'), 'what=effects lists the sets of effects alone');
+r = await call ('GET', '/v1/sounds?what=all');
+ok (r.data.sounds.some ((x) => x.what === 'effects') && r.data.sounds.some ((x) => x.what === 'sound'), 'what=all lists both');
+f = await call ('GET', `/v1/sounds/${fxId}/file`, { raw: true });
+ok (f.status === 200 && /\.stagerig-effects"/.test (f.headers.get ('Content-Disposition') || '') && (await f.text()) === fxFile, 'its file comes back as a .stagerig-effects');
+r = await call ('PUT', `/v1/sounds/${fxId}`, { token: alice.token, body: entry });
+ok (r.status === 400, 'a sound cannot take the place of a set of effects');
+r = await call ('PATCH', `/v1/sounds/${fxId}`, { token: alice.token, body: { kind: 'Dynamics' } });
+ok (r.status === 200, 'its kind changes to another kind of effects');
+r = await call ('PATCH', `/v1/sounds/${fxId}`, { token: alice.token, body: { kind: 'Organs' } });
+ok (r.status === 400, 'and not to a kind of sound');
+r = await call ('DELETE', `/v1/sounds/${fxId}`, { token: alice.token });
+ok (r.status === 200, 'its sharer removes it');
+
 // --- recipes (vstenv) ------------------------------------------------------------------
 const recipe = { kind: 'programs', name: 'Kontakt 8.exe', settings: { rendering: 'wine', wm_away: 'auto' }, why: 'blank window', version: '8.1',
                  env: { gpu: 'AMD', session: 'wayland / KDE', vstenv: '0.1.175', secret: 'no' } };

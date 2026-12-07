@@ -5,6 +5,10 @@
 
 const KINDS = ['Pianos & Keys', 'Organs', 'Guitars', 'Bass', 'Strings', 'Woodwinds',
                'Brass', 'Mallets & Bells', 'Drums & Percussion', 'Synths', 'Voices', 'Other'];
+// A set of effects kept as it was set (a .stagerig-effects file) is shared beside the sounds: same table, `what` = 'effects'.
+const EFFECT_KINDS = ['EQ and tone', 'Dynamics', 'Reverb and delay', 'Chorus and movement', 'Guitar and bass', 'Vocal', 'Other'];
+const kindsOf = (what) => what === 'effects' ? EFFECT_KINDS : KINDS;
+const extOf = (what) => what === 'effects' ? '.stagerig-effects' : '.stagerig-sound';
 const MAX_FILE = 1024 * 1024;        // a sound is a few KB; a megabyte is a plugin state gone wrong
 const SHARES_A_DAY = 30;
 // vstenv's recipes: a knob is a short word, a value a short word. The fixed
@@ -185,7 +189,7 @@ async function verifyGoogle (env, token) {
 function soundOut (row, { admin = false, session = null, starred = new Set(), } = {}) {
   const s = { id: row.id, name: row.name, kind: row.kind, about: row.about, plugins: JSON.parse (row.plugins || '[]'),
               size: row.size, uploaderName: row.uploader_name, licence: row.licence, stagerigVersion: row.stagerig_version,
-              createdAt: row.created_at, downloads: row.downloads, stars: row.stars, notes: row.notes || 0 };
+              createdAt: row.created_at, downloads: row.downloads, stars: row.stars, notes: row.notes || 0, what: row.what || 'sound' };
   if (row.updated_at) s.updatedAt = row.updated_at;
   if (admin) { s.hidden = !!row.hidden; s.uploaderUid = row.uploader_uid; }   // to ban a sharer from their sound
   if (session) { s.starred = starred.has (row.id); s.mine = row.uploader_uid === session.uid; }
@@ -195,8 +199,12 @@ function soundOut (row, { admin = false, session = null, starred = new Set(), } 
 async function listSounds (request, env) {
   const session = await sessionOf (request, env);
   const admin = session ? await isAdmin (env, session.uid) : false;
-  const rows = (await env.DB.prepare (admin ? 'SELECT * FROM sounds ORDER BY created_at DESC LIMIT 1000'
-                                            : 'SELECT * FROM sounds WHERE hidden = 0 ORDER BY created_at DESC LIMIT 1000').all()).results;
+  /* ?what=effects lists the sets of effects, ?what=all both; without it the sounds
+     alone, which is all a StageRig from before effects were shared can open. */
+  const asked = new URL (request.url).searchParams.get ('what') || 'sound';
+  const where = [ ...(admin ? [] : ['hidden = 0']), ...(asked === 'all' ? [] : ['what = ?']) ];
+  const q = env.DB.prepare (`SELECT * FROM sounds ${where.length ? 'WHERE ' + where.join (' AND ') : ''} ORDER BY created_at DESC LIMIT 1000`);
+  const rows = (await (asked === 'all' ? q : q.bind (asked === 'effects' ? 'effects' : 'sound')).all()).results;
   let starred = new Set();
   if (session)
     starred = new Set ((await env.DB.prepare ('SELECT sound_id FROM stars WHERE uid = ?').bind (session.uid).all()).results.map ((r) => r.sound_id));
@@ -204,12 +212,12 @@ async function listSounds (request, env) {
 }
 
 async function getFile (request, env, id) {
-  const row = await env.DB.prepare ('SELECT name, hidden FROM sounds WHERE id = ?').bind (id).first();
+  const row = await env.DB.prepare ('SELECT name, hidden, what FROM sounds WHERE id = ?').bind (id).first();
   if (!row || row.hidden) throw new Fail (404, 'There is no such sound');
   const obj = await env.FILES.get (`sounds/${id}.stagerig-sound`);
   if (!obj) throw new Fail (404, 'The sound\'s file is missing');
   await env.DB.prepare ('UPDATE sounds SET downloads = downloads + 1 WHERE id = ?').bind (id).run();
-  const filename = row.name.replace (/[^\w .,'&()+-]/g, '_').slice (0, 80) + '.stagerig-sound';
+  const filename = row.name.replace (/[^\w .,'&()+-]/g, '_').slice (0, 80) + extOf (row.what);
   return new Response (obj.body, { headers: { 'Content-Type': 'application/json; charset=utf-8',
                                                'Content-Disposition': `attachment; filename="${filename}"`,
                                                'Cache-Control': 'no-store' } });
@@ -220,7 +228,6 @@ async function soundIn (request) {
   const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
   const name = str (body.name, 60, 'The name', { required: true });
   const kind = str (body.kind, 40, 'The kind', { required: true });
-  if (!KINDS.includes (kind)) throw new Fail (400, 'The kind must be one of StageRig\'s kinds of sound');
   const about = str (body.about, 300, 'The sentence about it');
   const plugins = pluginsOf (body.plugins);
   const version = str (body.stagerigVersion, 40, 'The StageRig version');
@@ -229,14 +236,18 @@ async function soundIn (request) {
   if (bytes.length > MAX_FILE) throw new Fail (413, 'This sound is too big to share (over 1 MB)');
   let parsed;
   try { parsed = JSON.parse (body.file); } catch { throw new Fail (400, 'The sound file is not a StageRig sound'); }
-  if (!parsed || parsed.stagerigSound !== 1 || !parsed.program) throw new Fail (400, 'The sound file is not a StageRig sound');
-  return { name, kind, about, plugins, version, bytes };
+  // What it is is read from the file itself: a sound, or a set of effects
+  const what = parsed && parsed.stagerigEffects === 1 && Array.isArray (parsed.effects) && parsed.effects.length ? 'effects'
+             : parsed && parsed.stagerigSound === 1 && parsed.program ? 'sound' : null;
+  if (!what) throw new Fail (400, 'The file is not a StageRig sound or set of effects');
+  if (!kindsOf (what).includes (kind)) throw new Fail (400, what === 'effects' ? 'The kind must be one of StageRig\'s kinds of effects' : 'The kind must be one of StageRig\'s kinds of sound');
+  return { name, kind, about, plugins, version, bytes, what };
 }
 
 async function shareSound (request, env) {
   const session = await needSession (request, env);
   if (await isBanned (env, session.uid)) throw new Fail (403, 'This account cannot share');
-  const { name, kind, about, plugins, version, bytes } = await soundIn (request);
+  const { name, kind, about, plugins, version, bytes, what } = await soundIn (request);
 
   const since = new Date (Date.now() - 86400000).toISOString();
   const today = await env.DB.prepare ('SELECT COUNT(*) AS n FROM sounds WHERE uploader_uid = ? AND created_at > ?').bind (session.uid, since).first();
@@ -244,8 +255,8 @@ async function shareSound (request, env) {
 
   const id = randomId();
   await env.FILES.put (`sounds/${id}.stagerig-sound`, bytes, { httpMetadata: { contentType: 'application/json' } });
-  await env.DB.prepare ('INSERT INTO sounds (id, name, kind, about, plugins, size, uploader_uid, uploader_name, stagerig_version, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
-    .bind (id, name, kind, about, JSON.stringify (plugins), bytes.length, session.uid, session.name, version, now()).run();
+  await env.DB.prepare ('INSERT INTO sounds (id, name, kind, about, plugins, size, uploader_uid, uploader_name, stagerig_version, created_at, what) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    .bind (id, name, kind, about, JSON.stringify (plugins), bytes.length, session.uid, session.name, version, now(), what).run();
   return json ({ id }, 201);
 }
 
@@ -254,11 +265,12 @@ async function shareSound (request, env) {
    and its downloads stay, so every link and star still points at it. */
 async function replaceSound (request, env, id) {
   const session = await needSession (request, env);
-  const row = await env.DB.prepare ('SELECT uploader_uid FROM sounds WHERE id = ?').bind (id).first();
+  const row = await env.DB.prepare ('SELECT uploader_uid, what FROM sounds WHERE id = ?').bind (id).first();
   if (!row) throw new Fail (404, 'There is no such sound');
   if (row.uploader_uid !== session.uid) throw new Fail (403, 'Only whoever shared it can replace it');
   if (await isBanned (env, session.uid)) throw new Fail (403, 'This account cannot share');
-  const { name, kind, about, plugins, version, bytes } = await soundIn (request);
+  const { name, kind, about, plugins, version, bytes, what } = await soundIn (request);
+  if (what !== (row.what || 'sound')) throw new Fail (400, 'A sound is replaced by a sound, and a set of effects by a set of effects');
   await env.FILES.put (`sounds/${id}.stagerig-sound`, bytes, { httpMetadata: { contentType: 'application/json' } });
   await env.DB.prepare ('UPDATE sounds SET name = ?, kind = ?, about = ?, plugins = ?, size = ?, stagerig_version = ?, updated_at = ? WHERE id = ?')
     .bind (name, kind, about, JSON.stringify (plugins), bytes.length, version, now(), id).run();
@@ -267,7 +279,7 @@ async function replaceSound (request, env, id) {
 
 async function editSound (request, env, id) {
   const session = await needSession (request, env);
-  const row = await env.DB.prepare ('SELECT uploader_uid FROM sounds WHERE id = ?').bind (id).first();
+  const row = await env.DB.prepare ('SELECT uploader_uid, what FROM sounds WHERE id = ?').bind (id).first();
   if (!row) throw new Fail (404, 'There is no such sound');
   const admin = await isAdmin (env, session.uid);
   const owner = row.uploader_uid === session.uid;
@@ -275,7 +287,7 @@ async function editSound (request, env, id) {
   const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
   const sets = [], args = [];
   if (body.name !== undefined) { sets.push ('name = ?'); args.push (str (body.name, 60, 'The name', { required: true })); }
-  if (body.kind !== undefined) { const k = str (body.kind, 40, 'The kind', { required: true }); if (!KINDS.includes (k)) throw new Fail (400, 'The kind must be one of StageRig\'s kinds of sound'); sets.push ('kind = ?'); args.push (k); }
+  if (body.kind !== undefined) { const k = str (body.kind, 40, 'The kind', { required: true }); if (!kindsOf (row.what).includes (k)) throw new Fail (400, 'The kind must be one of StageRig\'s kinds'); sets.push ('kind = ?'); args.push (k); }
   if (body.about !== undefined) { sets.push ('about = ?'); args.push (str (body.about, 300, 'The sentence about it')); }
   if (body.hidden !== undefined) { if (!admin) throw new Fail (403, 'Only the library\'s keepers can hide a sound'); sets.push ('hidden = ?'); args.push (body.hidden ? 1 : 0); }
   if (!sets.length) throw new Fail (400, 'Nothing to change');
