@@ -450,9 +450,9 @@ else console.log ('  (signing in by email is not set up here: skipped)');
   const stranger = (stamp.toString (16) + 'f'.repeat (32)).slice (0, 32).replace (/^./, 'e');
   r = await report (stranger, 'loads');
   ok (r.status === 403, 'a computer that never checked in cannot report');
-  r = await report (machine, 'loads', [{ name: 'Bell\u0007 Tree', format: 'VST3', status: 'loads' }, { name: 'C:\\Users\\me\\x.dll', format: 'VST2', status: 'loads' }, { name: 'X', format: 'AU', status: 'loads' },
+  r = await report (machine, 'loads', [{ name: 'Bell\u0007 Tree', format: 'VST3', status: 'loads' }, { name: 'C:\\Users\\me\\x.dll', format: 'VST2', status: 'loads' }, { name: 'X', format: 'AU', status: 'loads' }, { name: 'Store ' + stamp, format: 'App', vendor: 'Test Maker', status: 'opens' }, { name: 'Wrong ' + stamp, format: 'App', status: 'loads' }, { name: 'Wrong ' + stamp, format: 'VST3', status: 'opens' },
                                        { name: plugin, format: 'VST3', status: 'fails' }, { name: 'Y', format: 'VST2', status: 'maybe' }]);
-  ok (r.status === 200 && r.data.kept === 2, 'a report keeps its plugins; a path, an unknown format or status and a repeat are dropped');
+  ok (r.status === 200 && r.data.kept === 3, 'a report keeps its plugins and apps; a path, an unknown format or status and a repeat are dropped');
   r = await report (machine, 'fails');
   ok (r.status === 200 && r.data.already === true, 'a second report the same day changes nothing');
   r = await call ('GET', '/v1/compat');
@@ -465,6 +465,8 @@ else console.log ('  (signing in by email is not set up here: skipped)');
     ok (r.status === 200 && mine && mine.installs === 1 && mine.loads === 1 && mine.vendor === 'Test Maker' && mine.version === '1.2.3',
         'an admin sees every reported plugin, with its maker and version');
     ok (r.data.plugins?.some ((p) => p.name === 'Bell Tree') && !r.data.plugins?.some ((p) => /Users/.test (p.name)), 'a control character is cleaned from a name, and a path is never kept');
+    ok (r.data.plugins?.some ((p) => p.name === 'Store ' + stamp && p.format === 'App' && p.loads === 1)
+        && !r.data.plugins?.some ((p) => p.name === 'Wrong ' + stamp), 'a store app that opens counts as working; an app cannot load, nor a plugin open');
     r = await call ('GET', '/v1/admin/compat', { token: bob.token });
     ok (r.status === 403, 'only admins see the unfiltered report');
   }

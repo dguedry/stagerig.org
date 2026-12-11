@@ -834,7 +834,7 @@ async function appCheckIn (request, env) {
 // (/v1/checkin) in the last 30 days; its report replaces its last one, at most
 // once a day. Totals are shown for a plugin once COMPAT_MIN computers report it.
 const COMPAT_MAX_PLUGINS = 1000, COMPAT_MIN = 5, COMPAT_DAYS = 90, COMPAT_REPORTS_A_DAY = 20000;
-const COMPAT_FORMATS = ['VST2', 'VST3', 'CLAP'];
+const COMPAT_FORMATS = ['VST2', 'VST3', 'CLAP', 'APP'];   // APP: a vendor's store app (Native Access, ...), which opens or fails
 function compatText (v, max) {
   // One line of plain text, or nothing: a name that is not a name is dropped, not refused.
   if (typeof v !== 'string') return '';
@@ -862,7 +862,7 @@ async function compatReport (request, env) {
   for (const p of body.plugins) {
     if (!p || typeof p !== 'object') continue;
     const format = String (p.format || '').toUpperCase(), name = compatText (p.name, 80), status = p.status;
-    if (!COMPAT_FORMATS.includes (format) || !name || !['loads', 'fails'].includes (status)) continue;
+    if (!COMPAT_FORMATS.includes (format) || !name || !(format === 'APP' ? ['opens', 'fails'] : ['loads', 'fails']).includes (status)) continue;
     const key = format + '\u0000' + name.toLowerCase();
     if (seen.has (key)) continue;
     seen.add (key);
@@ -882,13 +882,13 @@ async function compatReport (request, env) {
 async function compatTotals (env, min) {
   const since = new Date (Date.now() - COMPAT_DAYS * 86400000).toISOString().slice (0, 10);
   const r = await env.DB.prepare (
-    `SELECT format, MIN(name) AS name, COUNT(*) AS installs, SUM(status = 'loads') AS loads, SUM(status = 'fails') AS fails,
+    `SELECT format, MIN(name) AS name, COUNT(*) AS installs, SUM(status IN ('loads', 'opens')) AS loads, SUM(status = 'fails') AS fails,
             (SELECT vendor FROM compat c2 WHERE c2.format = c.format AND lower(c2.name) = lower(c.name) AND c2.day >= ?1 AND c2.vendor <> ''
               GROUP BY vendor ORDER BY COUNT(*) DESC LIMIT 1) AS vendor,
             MAX(version) AS version
      FROM compat c WHERE day >= ?1 GROUP BY format, lower(name) HAVING COUNT(*) >= ?2
      ORDER BY installs DESC, name LIMIT 2000`).bind (since, min).all();
-  return r.results.map ((x) => ({ name: x.name, format: x.format, vendor: x.vendor || '', version: x.version || '',
+  return r.results.map ((x) => ({ name: x.name, format: x.format === 'APP' ? 'App' : x.format, vendor: x.vendor || '', version: x.version || '',
                                   installs: x.installs, loads: x.loads, fails: x.fails }));
 }
 
