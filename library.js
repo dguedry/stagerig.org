@@ -38,6 +38,7 @@ let session = null;         // { token, uid, name, admin, banned } or null
 let banned = [];            // [{ uid, reason, createdAt }], admins only
 let players = null;         // { today, week, month, ever, versions, distros, days }, admins only
 let vstenvInstalls = null;  // the same, for VST Environment
+let compatReport = null;    // { computers, plugins: [{ name, format, vendor, version, installs, loads, fails }] }, admins only
 let reports = [];           // [{ id, soundId, soundName, uid, reason, createdAt }], admins only
 let kindFilter = 'All';
 let searchText = '';
@@ -175,6 +176,7 @@ async function loadAdminData() {
     banned = b.banned || [];
     players = await api('GET', '/admin/players').catch(() => null);
     vstenvInstalls = await api('GET', '/admin/players?app=vstenv').catch(() => null);
+    compatReport = await api('GET', '/admin/compat').catch(() => null);
   } catch (e) {
     status(e.message, true);
   }
@@ -399,6 +401,12 @@ function renderAdmin() {
     : counted(players) + 'Only computers with the update check turned on are counted.';
   $('vstenv-installs').textContent = !vstenvInstalls ? 'The count is not available.'
     : counted(vstenvInstalls) + 'Only computers that have not turned the count off under Health are counted.';
+  // Which plugins load, from the computers that share it; the failing ones first, as they are what needs work.
+  const plugins = (compatReport?.plugins || []).slice().sort((a, b) => (b.fails - a.fails) || (b.installs - a.installs));
+  $('compat-report').textContent = !compatReport ? 'The report is not available.'
+    : `${plural(compatReport.computers, 'computer')} shared, ${plural(plugins.length, 'plugin')}. `
+      + (plugins.length ? plugins.slice(0, 40).map((x) => `${x.name} (${x.format}${x.vendor ? ', ' + x.vendor : ''}): `
+                                                       + `${x.loads} of ${x.installs} load`).join('; ') + '.' : '');
   const byId = new Map(sounds.map((s) => [s.id, s]));
   const bannedUids = new Set(banned.map((b) => b.uid));
 

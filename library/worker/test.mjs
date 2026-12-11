@@ -442,6 +442,32 @@ else console.log ('  (signing in by email is not set up here: skipped)');
     r = await call ('GET', '/v1/admin/players', { token: admin.token });
     ok (r.status === 200 && r.data.app === 'stagerig' && !r.data.distros?.some ((d) => d.name === 'fedora'), 'StageRig\'s count leaves VST Environment out');
   }
+
+  // VST Environment's compatibility report
+  const plugin = 'Test Synth ' + stamp;
+  const report = (id, status, extra = []) => call ('POST', '/v1/compat', { body: { id, v: '0.1.203', distro: 'fedora',
+    plugins: [{ name: plugin, format: 'VST3', vendor: 'Test Maker', version: '1.2.3', status }, ...extra] } });
+  const stranger = (stamp.toString (16) + 'f'.repeat (32)).slice (0, 32).replace (/^./, 'e');
+  r = await report (stranger, 'loads');
+  ok (r.status === 403, 'a computer that never checked in cannot report');
+  r = await report (machine, 'loads', [{ name: 'Bell\u0007 Tree', format: 'VST3', status: 'loads' }, { name: 'C:\\Users\\me\\x.dll', format: 'VST2', status: 'loads' }, { name: 'X', format: 'AU', status: 'loads' },
+                                       { name: plugin, format: 'VST3', status: 'fails' }, { name: 'Y', format: 'VST2', status: 'maybe' }]);
+  ok (r.status === 200 && r.data.kept === 2, 'a report keeps its plugins; a path, an unknown format or status and a repeat are dropped');
+  r = await report (machine, 'fails');
+  ok (r.status === 200 && r.data.already === true, 'a second report the same day changes nothing');
+  r = await call ('GET', '/v1/compat');
+  ok (r.status === 200 && r.data.min >= 2 && !r.data.plugins.some ((p) => p.name === plugin), 'the public list leaves out a plugin fewer computers report than its minimum');
+  r = await call ('POST', '/v1/compat', { body: { id: machine, v: 'x', plugins: [] } });
+  ok (r.status === 400, 'a report that is not what VST Environment sends is refused');
+  if (admin.admin) {
+    r = await call ('GET', '/v1/admin/compat', { token: admin.token });
+    const mine = r.data.plugins?.find ((p) => p.name === plugin);
+    ok (r.status === 200 && mine && mine.installs === 1 && mine.loads === 1 && mine.vendor === 'Test Maker' && mine.version === '1.2.3',
+        'an admin sees every reported plugin, with its maker and version');
+    ok (r.data.plugins?.some ((p) => p.name === 'Bell Tree') && !r.data.plugins?.some ((p) => /Users/.test (p.name)), 'a control character is cleaned from a name, and a path is never kept');
+    r = await call ('GET', '/v1/admin/compat', { token: bob.token });
+    ok (r.status === 403, 'only admins see the unfiltered report');
+  }
 }
 
 // --- the rest ----------------------------------------------------------------------

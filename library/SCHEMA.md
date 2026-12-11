@@ -149,6 +149,31 @@ table with `app` = `vstenv`: `id` 32 hex digits made once for that computer
 app's name in it, so a computer running both apps cannot be matched across
 them. `app=stagerig` is refused (400): StageRig counts through `/v1/latest`.
 
+## VST Environment's compatibility report
+
+Off until the person turns it on (Health → "Share which plugins load").
+
+`POST /v1/compat` `{ id, v, distro, plugins: [{ name, format, vendor, version, status }] }`
+→ `{ ok: true, kept }`, or `{ ok: true, kept: 0, already: true }` when this
+computer already reported today. `id`, `v` and `distro` are as in the count
+above, and the computer must have checked in during the last 30 days (403
+otherwise). `format` is `VST2`, `VST3` or `CLAP`; `status` is `loads` (the
+plugin finished initializing in a yabridge host) or `fails` (it was tried and
+never did); `name` is the plugin file's name without its folder or extension
+(at most 80 characters), `vendor` and `version` what the file's version
+resource says (60 and 30). An entry that is not like that is dropped, and so
+is any text with a `/` or `\`, which would be a path. At most 1,000 plugins.
+The report replaces the computer's last one. The computer is kept as a keyed
+hash made with "compat" in it, so it cannot be matched to its check-ins.
+
+`GET /v1/compat` → `{ min, days, plugins: [{ name, format, vendor, version, installs, loads, fails }] }`:
+per plugin, over the last `days` (90), how many computers report it and how
+many of them load it or not, its maker as most report it and the newest
+version. Only plugins at least `min` (5) computers report are listed. No sign-in.
+
+`GET /v1/admin/compat` (admin) → `{ computers, plugins }`: the same for every
+reported plugin, however few report it.
+
 ## Recipes (vstenv)
 
 [VST Environment](https://github.com/dguedry/vstenv) shares its recipes here

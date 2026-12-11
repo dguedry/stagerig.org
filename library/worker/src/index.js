@@ -827,6 +827,82 @@ async function appCheckIn (request, env) {
   return json ({ ok: true, counted: await countInstall (env, app, q) });
 }
 
+// ---- VST Environment's compatibility report -----------------------------------------
+
+// Which Windows plugins load through yabridge, from the computers whose owner
+// turned the report on. A computer counts only after it checked in
+// (/v1/checkin) in the last 30 days; its report replaces its last one, at most
+// once a day. Totals are shown for a plugin once COMPAT_MIN computers report it.
+const COMPAT_MAX_PLUGINS = 1000, COMPAT_MIN = 5, COMPAT_DAYS = 90, COMPAT_REPORTS_A_DAY = 20000;
+const COMPAT_FORMATS = ['VST2', 'VST3', 'CLAP'];
+function compatText (v, max) {
+  // One line of plain text, or nothing: a name that is not a name is dropped, not refused.
+  if (typeof v !== 'string') return '';
+  const t = v.replace (/[\u0000-\u001f\u007f]/g, ' ').replace (/\s+/g, ' ').trim();
+  // A file's name never has a slash: one that does is a path, which says whose computer it is.
+  return t.length <= max && !/[\\/]/.test (t) ? t : '';
+}
+
+async function compatReport (request, env) {
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const id = String (body.id || '').toLowerCase(), appVersion = String (body.v || ''), distro = String (body.distro || 'linux').toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test (id) || !/^[0-9][0-9.]{0,19}$/.test (appVersion) || !/^[a-z0-9._-]{1,32}$/.test (distro))
+    throw new Fail (400, 'Not a report VST Environment sends');
+  if (!Array.isArray (body.plugins) || body.plugins.length > COMPAT_MAX_PLUGINS) throw new Fail (400, `plugins must be a list of at most ${COMPAT_MAX_PLUGINS}`);
+  const since = new Date (Date.now() - 30 * 86400000).toISOString().slice (0, 10);
+  const counted = (await keyed (env, 'vstenv:install:' + id)).slice (0, 32);
+  if (!await env.DB.prepare ("SELECT 1 FROM checkins WHERE install = ? AND app = 'vstenv' AND day >= ?").bind (counted, since).first())
+    throw new Fail (403, 'This computer has not checked in');
+  const install = (await keyed (env, 'vstenv:compat:' + id)).slice (0, 32), day = now().slice (0, 10);
+  const last = await env.DB.prepare ('SELECT day FROM compat WHERE install = ? LIMIT 1').bind (install).first();
+  if (last && last.day === day) return json ({ ok: true, kept: 0, already: true });
+  const today = await env.DB.prepare ('SELECT COUNT(DISTINCT install) AS n FROM compat WHERE day = ?').bind (day).first();
+  if ((today?.n || 0) >= COMPAT_REPORTS_A_DAY) throw new Fail (503, 'Too many reports today');
+  const seen = new Set(), rows = [];
+  for (const p of body.plugins) {
+    if (!p || typeof p !== 'object') continue;
+    const format = String (p.format || '').toUpperCase(), name = compatText (p.name, 80), status = p.status;
+    if (!COMPAT_FORMATS.includes (format) || !name || !['loads', 'fails'].includes (status)) continue;
+    const key = format + '\u0000' + name.toLowerCase();
+    if (seen.has (key)) continue;
+    seen.add (key);
+    rows.push ([format, name, compatText (p.vendor, 60), compatText (p.version, 30), status]);
+  }
+  const statements = [env.DB.prepare ('DELETE FROM compat WHERE install = ?').bind (install)];
+  for (const [format, name, vendor, version, status] of rows)
+    statements.push (env.DB.prepare ('INSERT INTO compat (install, format, name, vendor, version, status, appVersion, distro, day) VALUES (?,?,?,?,?,?,?,?,?)')
+      .bind (install, format, name, vendor, version, status, appVersion, distro, day));
+  await env.DB.batch (statements);
+  return json ({ ok: true, kept: rows.length });
+}
+
+// Per plugin: how many computers report it, how many of them load it, its maker
+// and newest version as most report them. `min` is how many computers a plugin
+// needs before it is shown.
+async function compatTotals (env, min) {
+  const since = new Date (Date.now() - COMPAT_DAYS * 86400000).toISOString().slice (0, 10);
+  const r = await env.DB.prepare (
+    `SELECT format, MIN(name) AS name, COUNT(*) AS installs, SUM(status = 'loads') AS loads, SUM(status = 'fails') AS fails,
+            (SELECT vendor FROM compat c2 WHERE c2.format = c.format AND lower(c2.name) = lower(c.name) AND c2.day >= ?1 AND c2.vendor <> ''
+              GROUP BY vendor ORDER BY COUNT(*) DESC LIMIT 1) AS vendor,
+            MAX(version) AS version
+     FROM compat c WHERE day >= ?1 GROUP BY format, lower(name) HAVING COUNT(*) >= ?2
+     ORDER BY installs DESC, name LIMIT 2000`).bind (since, min).all();
+  return r.results.map ((x) => ({ name: x.name, format: x.format, vendor: x.vendor || '', version: x.version || '',
+                                  installs: x.installs, loads: x.loads, fails: x.fails }));
+}
+
+async function compatList (request, env) {
+  return json ({ min: COMPAT_MIN, days: COMPAT_DAYS, plugins: await compatTotals (env, COMPAT_MIN) });
+}
+
+async function adminCompat (request, env) {
+  await needAdmin (request, env);
+  const since = new Date (Date.now() - COMPAT_DAYS * 86400000).toISOString().slice (0, 10);
+  const computers = (await env.DB.prepare ('SELECT COUNT(DISTINCT install) AS n FROM compat WHERE day >= ?').bind (since).first())?.n || 0;
+  return json ({ computers, plugins: await compatTotals (env, 1) });
+}
+
 async function adminPlayers (request, env) {
   await needAdmin (request, env);
   const app = new URL (request.url).searchParams.get ('app') || 'stagerig';
@@ -869,6 +945,9 @@ const routes = [
   ['GET',    /^\/v1\/me$/,                           (q, e) => me (q, e)],
   ['GET',    /^\/v1\/latest$/,                       (q, e) => checkIn (q, e)],
   ['GET',    /^\/v1\/checkin$/,                      (q, e) => appCheckIn (q, e)],
+  ['POST',   /^\/v1\/compat$/,                       (q, e) => compatReport (q, e)],
+  ['GET',    /^\/v1\/compat$/,                       (q, e) => compatList (q, e)],
+  ['GET',    /^\/v1\/admin\/compat$/,                (q, e) => adminCompat (q, e)],
   ['GET',    /^\/v1\/admin\/players$/,               (q, e) => adminPlayers (q, e)],
   ['GET',    /^\/v1\/admin\/reports$/,               (q, e) => adminReports (q, e)],
   ['DELETE', /^\/v1\/admin\/reports\/([A-Za-z0-9]+)$/, (q, e, m) => adminDismiss (q, e, m[1])],
