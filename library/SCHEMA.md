@@ -113,7 +113,7 @@ to step 2 also carries `devCode`.
 | `GET /v1/admin/banned` | admin | `{ banned: [{ uid, reason, createdAt }] }` |
 | `PUT /v1/admin/banned/{uid}` | admin | `{ reason }`: bans (their sounds stay, hide them separately) |
 | `DELETE /v1/admin/banned/{uid}` | admin | unbans |
-| `GET /v1/admin/players` | admin | how many computers run StageRig with its update check on: `{ today, week, month, ever, versions: [{ name, n }], distros: [{ name, n }], days: [{ day, n }] }`, the lists over the last 30 days |
+| `GET /v1/admin/players?app=` | admin | how many computers run StageRig with its update check on (`app=vstenv`: VST Environment with its count on; StageRig when left out): `{ app, today, week, month, ever, versions: [{ name, n }], distros: [{ name, n }], days: [{ day, n }] }`, the lists over the last 30 days |
 
 Errors are `{ "error": "a sentence for the player" }` with the status: 400 a
 bad request, 401 sign in, 403 not allowed (banned, not the owner), 404, 413
@@ -136,6 +136,18 @@ three look like that, the day is counted: one row per computer per day, the
 id kept as a keyed hash (never the id, never an address), at most 50,000 rows
 a day. Anything else is answered and not counted. Under `wrangler dev`,
 `--var DEV_LATEST:9.9.9` answers that version and asks GitHub nothing.
+
+## VST Environment's count
+
+`GET /v1/checkin?app=vstenv&v=<version>&id=<install>&distro=<name>` →
+`{ ok: true, counted }`. VST Environment asks once a day unless it was turned
+off under Health. It updates through Flatpak, so nothing comes back but whether
+the day was counted. The same rules as the update check above, in the same
+table with `app` = `vstenv`: `id` 32 hex digits made once for that computer
+(not copied to another computer), `distro` the host's `ID` (from
+`/run/host/os-release` inside the Flatpak), kept as a keyed hash with the
+app's name in it, so a computer running both apps cannot be matched across
+them. `app=stagerig` is refused (400): StageRig counts through `/v1/latest`.
 
 ## Recipes (vstenv)
 

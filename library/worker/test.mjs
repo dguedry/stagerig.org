@@ -425,6 +425,23 @@ else console.log ('  (signing in by email is not set up here: skipped)');
     ok (r.status === 200 && r.data.today >= 1 && r.data.month >= r.data.today && ubuntu && ubuntu.n >= 1, 'an admin sees the players, today and over the month, by distribution');
     ok (r.data.versions?.some ((v) => v.name === '0.1.115') && !r.data.versions?.some ((v) => v.name === 'x'), 'a computer checking twice in a day counts once, at its newest version');
   }
+
+  // VST Environment's count: the same table, apart by app
+  r = await call ('GET', `/v1/checkin?app=vstenv&v=0.1.202&id=${machine}&distro=fedora`);
+  ok (r.status === 200 && r.data.counted === true, 'VST Environment checks in');
+  r = await call ('GET', `/v1/checkin?app=vstenv&v=0.1.202&id=nope&distro=fedora`);
+  ok (r.status === 200 && r.data.counted === false, 'a VST Environment check-in that is not what it sends is answered, and not counted');
+  r = await call ('GET', `/v1/checkin?app=stagerig&v=0.1.202&id=${machine}&distro=fedora`);
+  ok (r.status === 400, 'StageRig counts only through its update check');
+  r = await call ('GET', `/v1/checkin?app=other&v=1&id=${machine}`);
+  ok (r.status === 400, 'an unknown app is refused');
+  if (admin.admin) {
+    r = await call ('GET', '/v1/admin/players?app=vstenv', { token: admin.token });
+    ok (r.status === 200 && r.data.app === 'vstenv' && r.data.today >= 1 && r.data.distros?.some ((d) => d.name === 'fedora')
+        && !r.data.distros?.some ((d) => d.name === 'ubuntu'), 'an admin sees VST Environment\'s installs apart from StageRig\'s');
+    r = await call ('GET', '/v1/admin/players', { token: admin.token });
+    ok (r.status === 200 && r.data.app === 'stagerig' && !r.data.distros?.some ((d) => d.name === 'fedora'), 'StageRig\'s count leaves VST Environment out');
+  }
 }
 
 // --- the rest ----------------------------------------------------------------------

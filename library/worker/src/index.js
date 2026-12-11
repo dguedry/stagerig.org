@@ -796,29 +796,46 @@ async function latestRelease (env) {
   return known;
 }
 
-async function checkIn (request, env) {
-  const q = new URL (request.url).searchParams;
+// One row per computer per day, for the app that asked; true when it was counted.
+const CHECKIN_APPS = ['stagerig', 'vstenv'];
+async function countInstall (env, app, q) {
   const id = (q.get ('id') || '').toLowerCase(), version = q.get ('v') || '', distro = (q.get ('distro') || 'linux').toLowerCase();
-  // Counted only when all three look like what StageRig sends; answered either way.
-  if (/^[0-9a-f]{32}$/.test (id) && /^[0-9][0-9.]{0,19}$/.test (version) && /^[a-z0-9._-]{1,32}$/.test (distro)) {
-    const day = now().slice (0, 10);
-    const today = await env.DB.prepare ('SELECT COUNT(*) AS n FROM checkins WHERE day = ?').bind (day).first();
-    if ((today?.n || 0) < CHECKINS_A_DAY)
-      await env.DB.prepare ('INSERT OR REPLACE INTO checkins (install, day, version, distro) VALUES (?,?,?,?)')
-        .bind ((await keyed (env, 'install:' + id)).slice (0, 32), day, version, distro).run();
-  }
+  // Counted only when all three look like what the apps send; answered either way.
+  if (!CHECKIN_APPS.includes (app) || !/^[0-9a-f]{32}$/.test (id) || !/^[0-9][0-9.]{0,19}$/.test (version) || !/^[a-z0-9._-]{1,32}$/.test (distro)) return false;
+  const day = now().slice (0, 10);
+  const today = await env.DB.prepare ('SELECT COUNT(*) AS n FROM checkins WHERE day = ?').bind (day).first();
+  if ((today?.n || 0) >= CHECKINS_A_DAY) return false;
+  // StageRig's rows keep the hash they always had; another app's has its name in it.
+  const install = (await keyed (env, (app === 'stagerig' ? 'install:' : app + ':install:') + id)).slice (0, 32);
+  await env.DB.prepare ('INSERT OR REPLACE INTO checkins (install, day, version, distro, app) VALUES (?,?,?,?,?)')
+    .bind (install, day, version, distro, app).run();
+  return true;
+}
+
+async function checkIn (request, env) {
+  await countInstall (env, 'stagerig', new URL (request.url).searchParams);
   const latest = await latestRelease (env);
   if (!latest) throw new Fail (503, 'The newest release is not known just now');
   return json ({ version: latest.version, url: latest.url });
 }
 
+// VST Environment's once-a-day count (it updates through Flatpak, so it needs no newest release).
+async function appCheckIn (request, env) {
+  const q = new URL (request.url).searchParams;
+  const app = (q.get ('app') || '').toLowerCase();
+  if (!CHECKIN_APPS.includes (app) || app === 'stagerig') throw new Fail (400, 'Unknown app');
+  return json ({ ok: true, counted: await countInstall (env, app, q) });
+}
+
 async function adminPlayers (request, env) {
   await needAdmin (request, env);
+  const app = new URL (request.url).searchParams.get ('app') || 'stagerig';
+  if (!CHECKIN_APPS.includes (app)) throw new Fail (400, 'Unknown app');
   const since = (days) => new Date (Date.now() - days * 86400000).toISOString().slice (0, 10);
-  const count = async (days) => (await env.DB.prepare ('SELECT COUNT(DISTINCT install) AS n FROM checkins WHERE day >= ?').bind (since (days)).first())?.n || 0;
-  const by = async (column) => (await env.DB.prepare (`SELECT ${column} AS name, COUNT(DISTINCT install) AS n FROM checkins WHERE day >= ? GROUP BY ${column} ORDER BY n DESC LIMIT 20`).bind (since (30)).all()).results;
-  const days = (await env.DB.prepare ('SELECT day, COUNT(*) AS n FROM checkins WHERE day >= ? GROUP BY day ORDER BY day').bind (since (30)).all()).results;
-  return json ({ today: await count (0), week: await count (6), month: await count (29), ever: await count (36500),
+  const count = async (days) => (await env.DB.prepare ('SELECT COUNT(DISTINCT install) AS n FROM checkins WHERE app = ? AND day >= ?').bind (app, since (days)).first())?.n || 0;
+  const by = async (column) => (await env.DB.prepare (`SELECT ${column} AS name, COUNT(DISTINCT install) AS n FROM checkins WHERE app = ? AND day >= ? GROUP BY ${column} ORDER BY n DESC LIMIT 20`).bind (app, since (30)).all()).results;
+  const days = (await env.DB.prepare ('SELECT day, COUNT(*) AS n FROM checkins WHERE app = ? AND day >= ? GROUP BY day ORDER BY day').bind (app, since (30)).all()).results;
+  return json ({ app, today: await count (0), week: await count (6), month: await count (29), ever: await count (36500),
                  versions: await by ('version'), distros: await by ('distro'), days });
 }
 
@@ -851,6 +868,7 @@ const routes = [
   ['POST',   /^\/v1\/session\/email$/,               (q, e) => askEmailCode (q, e)],
   ['GET',    /^\/v1\/me$/,                           (q, e) => me (q, e)],
   ['GET',    /^\/v1\/latest$/,                       (q, e) => checkIn (q, e)],
+  ['GET',    /^\/v1\/checkin$/,                      (q, e) => appCheckIn (q, e)],
   ['GET',    /^\/v1\/admin\/players$/,               (q, e) => adminPlayers (q, e)],
   ['GET',    /^\/v1\/admin\/reports$/,               (q, e) => adminReports (q, e)],
   ['DELETE', /^\/v1\/admin\/reports\/([A-Za-z0-9]+)$/, (q, e, m) => adminDismiss (q, e, m[1])],

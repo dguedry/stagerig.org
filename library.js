@@ -37,6 +37,7 @@ let sounds = [];            // every sound this viewer may see, newest first
 let session = null;         // { token, uid, name, admin, banned } or null
 let banned = [];            // [{ uid, reason, createdAt }], admins only
 let players = null;         // { today, week, month, ever, versions, distros, days }, admins only
+let vstenvInstalls = null;  // the same, for VST Environment
 let reports = [];           // [{ id, soundId, soundName, uid, reason, createdAt }], admins only
 let kindFilter = 'All';
 let searchText = '';
@@ -173,6 +174,7 @@ async function loadAdminData() {
     reports = r.reports || [];
     banned = b.banned || [];
     players = await api('GET', '/admin/players').catch(() => null);
+    vstenvInstalls = await api('GET', '/admin/players?app=vstenv').catch(() => null);
   } catch (e) {
     status(e.message, true);
   }
@@ -388,13 +390,15 @@ function renderAccount() {
 
 function renderAdmin() {
   if (!isAdmin()) return;
-  // How many computers run StageRig with its update check on (off by default, so fewer than play it).
+  // How many computers run StageRig with its update check on (on unless turned off under Options), and VST Environment.
   const top = (list) => (list || []).slice(0, 5).map((x) => `${x.name} ${x.n}`).join(', ');
+  const counted = (c) => `${c.today} today, ${c.week} this week, ${c.month} in 30 days, ${c.ever} ever. `
+      + (c.versions?.length ? `Versions: ${top(c.versions)}. ` : '')
+      + (c.distros?.length ? `Distributions: ${top(c.distros)}. ` : '');
   $('players').textContent = !players ? 'The count is not available.'
-    : `${players.today} today, ${players.week} this week, ${players.month} in 30 days, ${players.ever} ever. `
-      + (players.versions?.length ? `Versions: ${top(players.versions)}. ` : '')
-      + (players.distros?.length ? `Distributions: ${top(players.distros)}. ` : '')
-      + 'Only computers with the update check turned on are counted.';
+    : counted(players) + 'Only computers with the update check turned on are counted.';
+  $('vstenv-installs').textContent = !vstenvInstalls ? 'The count is not available.'
+    : counted(vstenvInstalls) + 'Only computers that have not turned the count off under Health are counted.';
   const byId = new Map(sounds.map((s) => [s.id, s]));
   const bannedUids = new Set(banned.map((b) => b.uid));
 
