@@ -402,11 +402,13 @@ function renderAdmin() {
   $('vstenv-installs').textContent = !vstenvInstalls ? 'The count is not available.'
     : counted(vstenvInstalls) + 'Only computers that have not turned the count off under Health are counted.';
   // Which plugins load, from the computers that share it; the failing ones first, as they are what needs work.
-  const plugins = (compatReport?.plugins || []).slice().sort((a, b) => (b.fails - a.fails) || (b.installs - a.installs));
+  const plugins = (compatReport?.plugins || []).slice().sort((a, b) => ((b.fails + b.broken) - (a.fails + a.broken)) || (b.computers - a.computers));
   $('compat-report').textContent = !compatReport ? 'The report is not available.'
-    : `${plural(compatReport.computers, 'computer')} shared, ${plural(plugins.length, 'plugin')}. `
+    : `${plural(compatReport.computers, 'computer')} shared, ${plugins.length} plugins and apps. `
       + (plugins.length ? plugins.slice(0, 40).map((x) => `${x.name} (${x.format}${x.vendor ? ', ' + x.vendor : ''}): `
-                                                       + `${x.loads} of ${x.installs} load`).join('; ') + '.' : '');
+          + [x.installs ? `${x.loads} of ${x.installs} ${x.format === 'App' ? 'open' : 'load'}` : '',
+             x.works || x.broken ? `${x.works} say it works, ${x.broken} not` + (Object.keys(x.problems || {}).length ? ` (${Object.entries(x.problems).map(([k, n]) => k + ' ' + n).join(', ')})` : '') : '',
+             x.notes?.length ? `"${x.notes.join('" "')}"` : ''].filter(Boolean).join(', ')).join('; ') + '.' : '');
   const byId = new Map(sounds.map((s) => [s.id, s]));
   const bannedUids = new Set(banned.map((b) => b.uid));
 

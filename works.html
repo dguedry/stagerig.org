@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Which Windows plugins work in VST Environment</title>
+<meta name="description" content="Which Windows plugins and vendor store apps work on Linux in VST Environment, from the computers that share it and what the people using them say.">
+<link rel="canonical" href="https://stagerig.org/works.html">
+<meta property="og:title" content="Which Windows plugins work in VST Environment">
+<meta property="og:description" content="From the computers that share it, and what the people using them say.">
+<meta property="og:image" content="https://stagerig.org/assets/img/social.jpg">
+<meta property="og:url" content="https://stagerig.org/works.html">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#05101c">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/img/icon-256.png">
+<link rel="preload" href="assets/fonts/montserrat.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="library.css?v=6">
+</head>
+<body>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="brand" href="index.html" aria-label="StageRig, home page">
+    <img src="assets/img/wordmark.svg" alt="StageRig" width="140" height="30">
+  </a>
+  <nav aria-label="Sections">
+    <a href="index.html#stagerig">StageRig</a>
+    <a href="index.html#os">StageRig OS</a>
+    <a href="index.html#vstenv">VST Environment</a>
+    <a href="library.html">Library</a>
+    <a class="nav-cta" href="index.html#start">Get started</a>
+  </nav>
+</header>
+
+<main id="main">
+
+<section class="product library" id="works">
+  <div class="intro">
+    <p class="eyebrow">VST Environment</p>
+    <h2>Which Windows plugins work</h2>
+    <p class="lede">People who use <a href="index.html#vstenv">VST Environment</a> can
+      share which of their Windows plugins and vendor store apps work. The app
+      sees whether a plugin starts in their DAW and whether a store app opens;
+      people say whether it works for them and, if not, what goes wrong. Nothing
+      here names anyone. A plugin is listed once five computers share it.</p>
+  </div>
+
+  <div class="lib-bar">
+    <label class="search">
+      <span class="visually-hidden">Search</span>
+      <input id="search" type="search" placeholder="Search by plugin, app or maker" autocomplete="off">
+    </label>
+    <div class="tabs" role="tablist" aria-label="What to show" id="kinds">
+      <button type="button" role="tab" data-kind="all" aria-selected="true">Everything</button>
+      <button type="button" role="tab" data-kind="plugins" aria-selected="false">Plugins</button>
+      <button type="button" role="tab" data-kind="apps" aria-selected="false">Store apps</button>
+    </div>
+  </div>
+
+  <p class="lib-status" id="status" aria-live="polite">Loading&hellip;</p>
+  <ul class="sounds" id="list"></ul>
+
+  <p class="rig-note">To add yours: in VST Environment, <b>Health &#9656; Share which plugins
+    and apps work</b>, and the <b>Works?</b> button beside a plugin on the Plugins page.
+    &ldquo;Starts&rdquo; means the plugin finished starting in a DAW, or the store app
+    showed its window; what people say covers the rest, such as sound and licences.</p>
+</section>
+
+</main>
+
+<footer class="foot">
+  <img src="assets/img/wordmark.svg" alt="StageRig" width="117" height="25">
+  <nav aria-label="Projects on GitHub">
+    <span>Source on GitHub:</span>
+    <a href="https://github.com/dguedry/stagerig">StageRig</a>
+    <a href="https://github.com/dguedry/stagerig-os">StageRig OS</a>
+    <a href="https://github.com/dguedry/vstenv">VST Environment</a>
+    <a href="https://github.com/dguedry/stagerig/discussions">Talk about StageRig</a>
+    <a href="https://github.com/dguedry/stagerig/issues">Report a problem</a>
+  </nav>
+  <p>Free software under the GPL-3.0. The sounds in the library are placed in
+    the public domain (CC0) by the people who share them, and so are the recipes. Plugin names belong
+    to their makers, and none of these projects is affiliated with them.</p>
+</footer>
+
+<script type="module" src="works.js?v=1"></script>
+</body>
+</html>

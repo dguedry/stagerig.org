@@ -169,13 +169,28 @@ is any text with a `/` or `\`, which would be a path. At most 1,000 plugins.
 The report replaces the computer's last one. The computer is kept as a keyed
 hash made with "compat" in it, so it cannot be matched to its check-ins.
 
-`GET /v1/compat` → `{ min, days, plugins: [{ name, format, vendor, version, installs, loads, fails }] }`:
-per plugin, over the last `days` (90), how many computers report it and how
-many of them load it or not, its maker as most report it and the newest
-version. Only plugins at least `min` (5) computers report are listed. No sign-in.
+`POST /v1/compat/vote` `{ id, v, distro, format, name, vendor?, version?, verdict, problem?, note? }`
+→ `{ ok: true }`: what the person says about one plugin or store app, with no
+sign-in. The computer must have checked in during the last 30 days (403).
+`verdict` is `works`, `broken` (with `problem` one of `no-sound`, `display`,
+`licence`, `crash`, `other`; and for `other` a `note` of at most 200
+characters, slashes taken out, shown only to admins) or `none`, which takes the
+vote back. One vote per computer per plugin: a new one replaces the last. At
+most 200 votes a day from one computer. Votes count for a year.
+
+`GET /v1/compat` → `{ min, days, plugins: [{ name, format, vendor, version, computers, installs, loads, fails, works, broken, problems, recipe }] }`:
+per plugin or app. `computers` is how many report or vote on it (a computer
+that does both counts once), `installs` how many of them report it, `loads`
+how many of those load it (an app: open it) and `fails` how many do not; `works`
+and `broken` are the votes, `problems` the broken votes by problem
+(`{ "licence": 2 }`), `vendor` the maker most give, `version` the newest, and
+`recipe` whether the library has a recipe for it (plugins only). Reports count
+for `days` (90). Only entries at least `min` (5) computers share are listed. No
+sign-in.
 
 `GET /v1/admin/compat` (admin) → `{ computers, plugins }`: the same for every
-reported plugin, however few report it.
+entry, however few share it, each with `notes`: up to 20 "something else"
+sentences, newest first.
 
 ## Recipes (vstenv)
 

@@ -470,6 +470,44 @@ else console.log ('  (signing in by email is not set up here: skipped)');
     r = await call ('GET', '/v1/admin/compat', { token: bob.token });
     ok (r.status === 403, 'only admins see the unfiltered report');
   }
+
+  // What people say, with no sign-in
+  const vote = (id, body) => call ('POST', '/v1/compat/vote', { body: { id, v: '0.1.206', distro: 'fedora', format: 'VST3', name: plugin, ...body } });
+  r = await vote (stranger, { verdict: 'works' });
+  ok (r.status === 403, 'a computer that never checked in cannot vote');
+  r = await vote (machine, { verdict: 'maybe' });
+  ok (r.status === 400, 'a vote is works, broken or none');
+  r = await vote (machine, { verdict: 'broken', problem: 'bored' });
+  ok (r.status === 400, 'a problem comes from the list');
+  r = await vote (machine, { verdict: 'broken', problem: 'other', note: 'Crackles at C:\\Users\\me 64 samples' });
+  ok (r.status === 200, 'a computer says a plugin is broken, in its own words');
+  r = await vote (machine, { verdict: 'works', name: plugin.toUpperCase() });
+  ok (r.status === 200, 'and changes its mind (the name in any case)');
+  const other = (stamp.toString (16) + 'c'.repeat (32)).slice (0, 32);
+  await call ('GET', `/v1/checkin?app=vstenv&v=0.1.206&id=${other}&distro=arch`);
+  r = await vote (other, { verdict: 'broken', problem: 'licence', vendor: 'Test Maker', version: '1.2.4' });
+  ok (r.status === 200, 'another computer says the licence fails, without having shared a report');
+  r = await call ('GET', '/v1/compat');
+  ok (r.status === 200 && !r.data.plugins.some ((p) => p.name.toLowerCase() === plugin.toLowerCase()), 'two computers are still too few for the public list');
+  if (admin.admin) {
+    r = await call ('GET', '/v1/admin/compat', { token: admin.token });
+    const mine = r.data.plugins?.find ((p) => p.name.toLowerCase() === plugin.toLowerCase() && p.format === 'VST3');
+    ok (mine && mine.computers === 2 && mine.installs === 1 && mine.works === 1 && mine.broken === 1 && mine.problems.licence === 1,
+        'one vote per computer: the changed vote replaces the first, and a computer that reports and votes counts once');
+    ok (mine && mine.version === '1.2.4' && mine.notes.length === 0, 'the newest version is shown; a note goes with "something else" only, and only while that is the vote');
+  }
+  r = await vote (other, { verdict: 'none' });
+  ok (r.status === 200, 'a vote can be taken back');
+  r = await call ('POST', '/v1/compat/vote', { body: { id: other, v: '0.1.206', distro: 'arch', format: 'VST3', name: 'C:\\x\\y.vst3', verdict: 'works' } });
+  ok (r.status === 400, 'a path is not a plugin name');
+  if (admin.admin) {
+    await vote (machine, { verdict: 'broken', problem: 'other', note: 'Crackles at C:\\Users\\me 64 samples' });
+    r = await call ('GET', '/v1/admin/compat', { token: admin.token });
+    const mine = r.data.plugins?.find ((p) => p.name.toLowerCase() === plugin.toLowerCase() && p.format === 'VST3');
+    ok (mine && mine.notes.length === 1 && !/[\\/]/.test (mine.notes[0]) && mine.broken === 1 && mine.works === 0, 'admins read the sentence, with no path in it');
+    r = await call ('GET', '/v1/compat');
+    ok (!JSON.stringify (r.data).includes ('Crackles'), 'the public list never has the sentences');
+  }
 }
 
 // --- the rest ----------------------------------------------------------------------

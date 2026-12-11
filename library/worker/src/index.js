@@ -849,11 +849,7 @@ async function compatReport (request, env) {
   if (!/^[0-9a-f]{32}$/.test (id) || !/^[0-9][0-9.]{0,19}$/.test (appVersion) || !/^[a-z0-9._-]{1,32}$/.test (distro))
     throw new Fail (400, 'Not a report VST Environment sends');
   if (!Array.isArray (body.plugins) || body.plugins.length > COMPAT_MAX_PLUGINS) throw new Fail (400, `plugins must be a list of at most ${COMPAT_MAX_PLUGINS}`);
-  const since = new Date (Date.now() - 30 * 86400000).toISOString().slice (0, 10);
-  const counted = (await keyed (env, 'vstenv:install:' + id)).slice (0, 32);
-  if (!await env.DB.prepare ("SELECT 1 FROM checkins WHERE install = ? AND app = 'vstenv' AND day >= ?").bind (counted, since).first())
-    throw new Fail (403, 'This computer has not checked in');
-  const install = (await keyed (env, 'vstenv:compat:' + id)).slice (0, 32), day = now().slice (0, 10);
+  const install = await compatInstall (env, id), day = now().slice (0, 10);
   const last = await env.DB.prepare ('SELECT day FROM compat WHERE install = ? LIMIT 1').bind (install).first();
   if (last && last.day === day) return json ({ ok: true, kept: 0, already: true });
   const today = await env.DB.prepare ('SELECT COUNT(DISTINCT install) AS n FROM compat WHERE day = ?').bind (day).first();
@@ -876,20 +872,96 @@ async function compatReport (request, env) {
   return json ({ ok: true, kept: rows.length });
 }
 
-// Per plugin: how many computers report it, how many of them load it, its maker
-// and newest version as most report them. `min` is how many computers a plugin
-// needs before it is shown.
-async function compatTotals (env, min) {
+// What people say, with no sign-in: the computer must have checked in, as for a report.
+const VOTE_DAYS = 365, VOTES_A_DAY_EACH = 200, VOTES_A_DAY = 50000;
+const PROBLEMS = ['no-sound', 'display', 'licence', 'crash', 'other'];
+
+async function compatInstall (env, id) {
+  // The computer's keyed hash for reports and votes, after checking that it is counted.
+  const since = new Date (Date.now() - 30 * 86400000).toISOString().slice (0, 10);
+  const counted = (await keyed (env, 'vstenv:install:' + id)).slice (0, 32);
+  if (!await env.DB.prepare ("SELECT 1 FROM checkins WHERE install = ? AND app = 'vstenv' AND day >= ?").bind (counted, since).first())
+    throw new Fail (403, 'This computer has not checked in');
+  return (await keyed (env, 'vstenv:compat:' + id)).slice (0, 32);
+}
+
+async function compatVote (request, env) {
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const id = String (body.id || '').toLowerCase(), appVersion = String (body.v || ''), distro = String (body.distro || 'linux').toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test (id) || !/^[0-9][0-9.]{0,19}$/.test (appVersion) || !/^[a-z0-9._-]{1,32}$/.test (distro))
+    throw new Fail (400, 'Not a vote VST Environment sends');
+  const format = String (body.format || '').toUpperCase(), name = compatText (body.name, 80);
+  if (!COMPAT_FORMATS.includes (format) || !name) throw new Fail (400, 'Which plugin or app?');
+  const verdict = body.verdict;
+  if (!['works', 'broken', 'none'].includes (verdict)) throw new Fail (400, 'verdict is works, broken or none');
+  const problem = verdict === 'broken' ? String (body.problem || 'other') : '';
+  if (problem && !PROBLEMS.includes (problem)) throw new Fail (400, 'Not a problem from the list');
+  const note = problem === 'other' ? compatText (String (body.note || '').replace (/[\\/]/g, ' '), 200) : '';
+  const install = await compatInstall (env, id), day = now().slice (0, 10);
+  if (verdict === 'none') {
+    await env.DB.prepare ('DELETE FROM compat_votes WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name).run();
+    return json ({ ok: true });
+  }
+  const mine = await env.DB.prepare ('SELECT COUNT(*) AS n FROM compat_votes WHERE install = ? AND day = ?').bind (install, day).first();
+  if ((mine?.n || 0) >= VOTES_A_DAY_EACH) throw new Fail (429, 'Enough for today');
+  const all = await env.DB.prepare ('SELECT COUNT(*) AS n FROM compat_votes WHERE day = ?').bind (day).first();
+  if ((all?.n || 0) >= VOTES_A_DAY) throw new Fail (503, 'Too many votes today');
+  await env.DB.batch ([
+    env.DB.prepare ('DELETE FROM compat_votes WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name),
+    env.DB.prepare ('INSERT INTO compat_votes (install, format, name, vendor, version, verdict, problem, note, appVersion, distro, day) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+      .bind (install, format, name, compatText (body.vendor, 60), compatText (body.version, 30), verdict, problem, note, appVersion, distro, day),
+  ]);
+  return json ({ ok: true });
+}
+
+// Per plugin or app: how many computers report or vote on it, how many of the
+// reports load (or open) it, what the votes say and which problem is named
+// most, its maker as most give it, the newest version; and whether the library
+// has a recipe for it. `min` is how many computers it needs before it is shown;
+// `notes` adds the "something else" sentences, for admins.
+async function compatTotals (env, min, notes = false) {
   const since = new Date (Date.now() - COMPAT_DAYS * 86400000).toISOString().slice (0, 10);
-  const r = await env.DB.prepare (
-    `SELECT format, MIN(name) AS name, COUNT(*) AS installs, SUM(status IN ('loads', 'opens')) AS loads, SUM(status = 'fails') AS fails,
-            (SELECT vendor FROM compat c2 WHERE c2.format = c.format AND lower(c2.name) = lower(c.name) AND c2.day >= ?1 AND c2.vendor <> ''
-              GROUP BY vendor ORDER BY COUNT(*) DESC LIMIT 1) AS vendor,
-            MAX(version) AS version
-     FROM compat c WHERE day >= ?1 GROUP BY format, lower(name) HAVING COUNT(*) >= ?2
-     ORDER BY installs DESC, name LIMIT 2000`).bind (since, min).all();
-  return r.results.map ((x) => ({ name: x.name, format: x.format === 'APP' ? 'App' : x.format, vendor: x.vendor || '', version: x.version || '',
-                                  installs: x.installs, loads: x.loads, fails: x.fails }));
+  const voteSince = new Date (Date.now() - VOTE_DAYS * 86400000).toISOString().slice (0, 10);
+  const key = (format, name) => format + '\u0000' + String (name).toLowerCase();
+  const out = new Map();
+  const entry = (format, name) => {
+    const k = key (format, name);
+    if (!out.has (k)) out.set (k, { name, format: format === 'APP' ? 'App' : format, vendor: '', version: '', computers: 0, installs: 0, loads: 0, fails: 0,
+                                    works: 0, broken: 0, problems: {}, recipe: false, ...(notes ? { notes: [] } : {}) });
+    return out.get (k);
+  };
+  const reports = await env.DB.prepare (
+    `SELECT format, MIN(name) AS name, COUNT(*) AS installs, SUM(status IN ('loads', 'opens')) AS loads, SUM(status = 'fails') AS fails, MAX(version) AS version
+     FROM compat WHERE day >= ? GROUP BY format, lower(name)`).bind (since).all();
+  for (const x of reports.results) Object.assign (entry (x.format, x.name), { installs: x.installs, loads: x.loads, fails: x.fails, version: x.version || '' });
+  const votes = await env.DB.prepare (
+    `SELECT format, MIN(name) AS name, verdict, problem, COUNT(*) AS n, MAX(version) AS version
+     FROM compat_votes WHERE day >= ? GROUP BY format, lower(name), verdict, problem`).bind (voteSince).all();
+  for (const x of votes.results) {
+    const e = entry (x.format, x.name);
+    if (x.verdict === 'works') e.works += x.n; else { e.broken += x.n; if (x.problem) e.problems[x.problem] = (e.problems[x.problem] || 0) + x.n; }
+    if (!e.version || (x.version && x.version > e.version)) e.version = x.version || e.version;
+  }
+  const computers = await env.DB.prepare (
+    `SELECT format, lower(name) AS k, COUNT(DISTINCT install) AS n FROM
+       (SELECT install, format, name FROM compat WHERE day >= ?1 UNION SELECT install, format, name FROM compat_votes WHERE day >= ?2)
+     GROUP BY format, lower(name)`).bind (since, voteSince).all();
+  for (const x of computers.results) { const e = out.get (key (x.format, x.k)); if (e) e.computers = x.n; }
+  const makers = await env.DB.prepare (
+    `SELECT format, lower(name) AS k, vendor, COUNT(*) AS n FROM
+       (SELECT format, name, vendor FROM compat WHERE day >= ?1 AND vendor <> '' UNION ALL SELECT format, name, vendor FROM compat_votes WHERE day >= ?2 AND vendor <> '')
+     GROUP BY format, lower(name), vendor ORDER BY n`).bind (since, voteSince).all();
+  for (const x of makers.results) { const e = out.get (key (x.format, x.k)); if (e) e.vendor = x.vendor; }   // ascending: the most given is set last
+  const recipes = await env.DB.prepare ("SELECT DISTINCT lower(name) AS name FROM recipes WHERE kind = 'plugins' AND hidden = 0").all().catch (() => ({ results: [] }));
+  const ext = { VST2: '.dll', VST3: '.vst3', CLAP: '.clap' };
+  const withRecipe = new Set (recipes.results.map ((r) => r.name));
+  for (const e of out.values()) if (ext[e.format] && withRecipe.has (e.name.toLowerCase() + ext[e.format])) e.recipe = true;
+  if (notes) {
+    const n = await env.DB.prepare ("SELECT format, lower(name) AS k, note FROM compat_votes WHERE problem = 'other' AND note <> '' AND day >= ? ORDER BY day DESC LIMIT 2000").bind (voteSince).all();
+    for (const x of n.results) { const e = out.get (key (x.format, x.k)); if (e && e.notes.length < 20) e.notes.push (x.note); }
+  }
+  return [...out.values()].filter ((e) => e.computers >= min)
+    .sort ((a, b) => (b.computers - a.computers) || a.name.localeCompare (b.name)).slice (0, 3000);
 }
 
 async function compatList (request, env) {
@@ -899,8 +971,8 @@ async function compatList (request, env) {
 async function adminCompat (request, env) {
   await needAdmin (request, env);
   const since = new Date (Date.now() - COMPAT_DAYS * 86400000).toISOString().slice (0, 10);
-  const computers = (await env.DB.prepare ('SELECT COUNT(DISTINCT install) AS n FROM compat WHERE day >= ?').bind (since).first())?.n || 0;
-  return json ({ computers, plugins: await compatTotals (env, 1) });
+  const computers = (await env.DB.prepare ('SELECT COUNT(DISTINCT install) AS n FROM (SELECT install FROM compat WHERE day >= ? UNION SELECT install FROM compat_votes)').bind (since).first())?.n || 0;
+  return json ({ computers, plugins: await compatTotals (env, 1, true) });
 }
 
 async function adminPlayers (request, env) {
@@ -947,6 +1019,7 @@ const routes = [
   ['GET',    /^\/v1\/checkin$/,                      (q, e) => appCheckIn (q, e)],
   ['POST',   /^\/v1\/compat$/,                       (q, e) => compatReport (q, e)],
   ['GET',    /^\/v1\/compat$/,                       (q, e) => compatList (q, e)],
+  ['POST',   /^\/v1\/compat\/vote$/,                 (q, e) => compatVote (q, e)],
   ['GET',    /^\/v1\/admin\/compat$/,                (q, e) => adminCompat (q, e)],
   ['GET',    /^\/v1\/admin\/players$/,               (q, e) => adminPlayers (q, e)],
   ['GET',    /^\/v1\/admin\/reports$/,               (q, e) => adminReports (q, e)],
