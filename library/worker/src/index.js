@@ -866,6 +866,9 @@ async function appCheckIn (request, env) {
 // (/v1/checkin) in the last 30 days; its report replaces its last one, at most
 // once a day. Totals are shown for a plugin once COMPAT_MIN computers report it.
 const COMPAT_MAX_PLUGINS = 1000, COMPAT_MIN = 5, COMPAT_DAYS = 90, COMPAT_REPORTS_A_DAY = 20000;
+// A computer's report replaces its last one at most this often: the app sends again the same day when
+// something new has a verdict (a store app opened after the report at startup).
+const COMPAT_RESEND_MINUTES = 10;
 const COMPAT_FORMATS = ['VST2', 'VST3', 'CLAP', 'APP'];   // APP: a vendor's store app (Native Access, ...), which opens or fails
 function compatText (v, max) {
   // One line of plain text, or nothing: a name that is not a name is dropped, not refused.
@@ -881,11 +884,12 @@ async function compatReport (request, env) {
   if (!/^[0-9a-f]{32}$/.test (id) || !/^[0-9][0-9.]{0,19}$/.test (appVersion) || !/^[a-z0-9._-]{1,32}$/.test (distro))
     throw new Fail (400, 'Not a report VST Environment sends');
   if (!Array.isArray (body.plugins) || body.plugins.length > COMPAT_MAX_PLUGINS) throw new Fail (400, `plugins must be a list of at most ${COMPAT_MAX_PLUGINS}`);
-  const install = await compatInstall (env, id), day = now().slice (0, 10);
-  const last = await env.DB.prepare ('SELECT day FROM compat WHERE install = ? LIMIT 1').bind (install).first();
-  if (last && last.day === day) return json ({ ok: true, kept: 0, already: true });
+  const install = await compatInstall (env, id), at = now(), day = at.slice (0, 10);
+  const last = await env.DB.prepare ('SELECT day, at FROM compat WHERE install = ? LIMIT 1').bind (install).first();
+  if (last && last.day === day && last.at && Date.now() - Date.parse (last.at) < COMPAT_RESEND_MINUTES * 60000)
+    return json ({ ok: true, kept: 0, already: true });
   const today = await env.DB.prepare ('SELECT COUNT(DISTINCT install) AS n FROM compat WHERE day = ?').bind (day).first();
-  if ((today?.n || 0) >= COMPAT_REPORTS_A_DAY) throw new Fail (503, 'Too many reports today');
+  if ((today?.n || 0) >= COMPAT_REPORTS_A_DAY && !(last && last.day === day)) throw new Fail (503, 'Too many reports today');
   const seen = new Set(), rows = [];
   for (const p of body.plugins) {
     if (!p || typeof p !== 'object') continue;
@@ -898,8 +902,8 @@ async function compatReport (request, env) {
   }
   const statements = [env.DB.prepare ('DELETE FROM compat WHERE install = ?').bind (install)];
   for (const [format, name, vendor, version, status] of rows)
-    statements.push (env.DB.prepare ('INSERT INTO compat (install, format, name, vendor, version, status, appVersion, distro, day) VALUES (?,?,?,?,?,?,?,?,?)')
-      .bind (install, format, name, vendor, version, status, appVersion, distro, day));
+    statements.push (env.DB.prepare ('INSERT INTO compat (install, format, name, vendor, version, status, appVersion, distro, day, at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .bind (install, format, name, vendor, version, status, appVersion, distro, day, at));
   await env.DB.batch (statements);
   return json ({ ok: true, kept: rows.length });
 }

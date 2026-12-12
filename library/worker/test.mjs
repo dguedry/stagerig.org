@@ -456,7 +456,7 @@ else console.log ('  (signing in by email is not set up here: skipped)');
                                        { name: plugin, format: 'VST3', status: 'fails' }, { name: 'Y', format: 'VST2', status: 'maybe' }]);
   ok (r.status === 200 && r.data.kept === 3, 'a report keeps its plugins and apps; a path, an unknown format or status and a repeat are dropped');
   r = await report (machine, 'fails');
-  ok (r.status === 200 && r.data.already === true, 'a second report the same day changes nothing');
+  ok (r.status === 200 && r.data.already === true, 'a second report within minutes changes nothing');
   r = await call ('GET', '/v1/compat');
   ok (r.status === 200 && r.data.min >= 2 && !r.data.plugins.some ((p) => p.name === plugin), 'the public list leaves out a plugin fewer computers report than its minimum');
   r = await call ('POST', '/v1/compat', { body: { id: machine, v: 'x', plugins: [] } });
