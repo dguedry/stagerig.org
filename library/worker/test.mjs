@@ -429,6 +429,8 @@ else console.log ('  (signing in by email is not set up here: skipped)');
   // VST Environment's count: the same table, apart by app
   r = await call ('GET', `/v1/checkin?app=vstenv&v=0.1.202&id=${machine}&distro=fedora`);
   ok (r.status === 200 && r.data.counted === true, 'VST Environment checks in');
+  if (r.data.version) ok (/^[0-9]/.test (r.data.version) && /^https:\/\/github\.com\/dguedry\/vstenv\//.test (r.data.url || ''), 'and is told its newest version and where it is');
+  else console.log ('  (VST Environment\'s latest.json is not published yet: the newest version is not checked)');
   r = await call ('GET', `/v1/checkin?app=vstenv&v=0.1.202&id=nope&distro=fedora`);
   ok (r.status === 200 && r.data.counted === false, 'a VST Environment check-in that is not what it sends is answered, and not counted');
   r = await call ('GET', `/v1/checkin?app=stagerig&v=0.1.202&id=${machine}&distro=fedora`);

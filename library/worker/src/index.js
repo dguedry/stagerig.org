@@ -819,12 +819,44 @@ async function checkIn (request, env) {
   return json ({ version: latest.version, url: latest.url });
 }
 
-// VST Environment's once-a-day count (it updates through Flatpak, so it needs no newest release).
+// VST Environment's newest version, as its Flatpak repository serves it: CI
+// writes latest.json beside the repo in the same deploy, so a version shows
+// here only once `flatpak update` can install it (a GitHub release comes
+// earlier, and a late run once put an older build in the repo after a newer
+// release). Looked up at most once an hour, kept in library_state; when the
+// page does not answer, the last one known is given.
+const VSTENV_LATEST = 'https://dguedry.github.io/vstenv/latest.json';
+const VSTENV_TAG = 'https://github.com/dguedry/vstenv/releases/tag/v';
+
+async function latestVstenv (env) {
+  if (env.DEV_LATEST_VSTENV) return { version: env.DEV_LATEST_VSTENV, url: VSTENV_TAG + env.DEV_LATEST_VSTENV };
+  const row = await env.DB.prepare ("SELECT value FROM library_state WHERE key = 'latest_vstenv'").first().catch (() => null);
+  const known = row ? JSON.parse (row.value) : null;
+  if (known && Date.now() - Date.parse (known.fetchedAt) < LATEST_MINUTES * 60000) return known;
+  try {
+    const r = await fetch (VSTENV_LATEST, { headers: { 'User-Agent': 'stagerig-library', 'Cache-Control': 'no-cache' } });
+    if (r.ok) {
+      const version = String ((await r.json()).version || '').replace (/^v/i, '');
+      if (/^[0-9][0-9.]{0,19}$/.test (version)) {
+        const fresh = { version, url: VSTENV_TAG + version, fetchedAt: now() };
+        await env.DB.prepare ("INSERT OR REPLACE INTO library_state (key, value) VALUES ('latest_vstenv', ?)").bind (JSON.stringify (fresh)).run();
+        return fresh;
+      }
+    }
+    else console.log ('VST Environment latest.json said', r.status);
+  } catch (e) { console.error ('VST Environment latest.json did not answer', e); }
+  return known;
+}
+
+// VST Environment's once-a-day update check: counted like StageRig's, and
+// answered with the newest version the Flatpak repository serves.
 async function appCheckIn (request, env) {
   const q = new URL (request.url).searchParams;
   const app = (q.get ('app') || '').toLowerCase();
   if (!CHECKIN_APPS.includes (app) || app === 'stagerig') throw new Fail (400, 'Unknown app');
-  return json ({ ok: true, counted: await countInstall (env, app, q) });
+  const counted = await countInstall (env, app, q);
+  const latest = await latestVstenv (env).catch (() => null);
+  return json ({ ok: true, counted, ...(latest ? { version: latest.version, url: latest.url } : {}) });
 }
 
 // ---- VST Environment's compatibility report -----------------------------------------
