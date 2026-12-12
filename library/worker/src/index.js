@@ -865,7 +865,7 @@ async function appCheckIn (request, env) {
 // turned the report on. A computer counts only after it checked in
 // (/v1/checkin) in the last 30 days; its report replaces its last one, at most
 // once a day. Totals are shown for a plugin once COMPAT_MIN computers report it.
-const COMPAT_MAX_PLUGINS = 1000, COMPAT_MIN = 5, COMPAT_DAYS = 90, COMPAT_REPORTS_A_DAY = 20000;
+const COMPAT_MAX_PLUGINS = 1000, COMPAT_MIN = 2, COMPAT_DAYS = 90, COMPAT_REPORTS_A_DAY = 20000;
 // A computer's report replaces its last one at most this often: the app sends again the same day when
 // something new has a verdict (a store app opened after the report at startup).
 const COMPAT_RESEND_MINUTES = 10;

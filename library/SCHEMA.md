@@ -185,7 +185,7 @@ how many of those load it (an app: open it) and `fails` how many do not; `works`
 and `broken` are the votes, `problems` the broken votes by problem
 (`{ "licence": 2 }`), `vendor` the maker most give, `version` the newest, and
 `recipe` whether the library has a recipe for it (plugins only). Reports count
-for `days` (90). Only entries at least `min` (5) computers share are listed. No
+for `days` (90). Only entries at least `min` (2) computers share are listed. No
 sign-in.
 
 `GET /v1/admin/compat` (admin) → `{ computers, plugins }`: the same for every

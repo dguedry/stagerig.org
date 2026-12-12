@@ -38,7 +38,7 @@ function render() {
     && (!q || `${x.name} ${x.vendor} ${x.format}`.toLowerCase().includes(q)));
   $('list').replaceChildren(...shown.map(card));
   $('status').textContent = !items.length
-    ? 'Nothing yet: a plugin or app is listed once five computers share it. Turn sharing on in VST Environment to add yours.'
+    ? 'Nothing yet: a plugin or app is listed once two computers share it. Turn sharing on in VST Environment to add yours.'
     : shown.length ? `${shown.length} shown.` : 'Nothing matches this search.';
 }
 
