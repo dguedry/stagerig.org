@@ -178,7 +178,7 @@ characters, slashes taken out, shown only to admins) or `none`, which takes the
 vote back. One vote per computer per plugin: a new one replaces the last. At
 most 200 votes a day from one computer. Votes count for a year.
 
-`GET /v1/compat` → `{ min, days, plugins: [{ name, format, vendor, version, computers, installs, loads, fails, works, broken, problems, recipe }] }`:
+`GET /v1/compat` → `{ min, days, plugins: [{ name, format, vendor, version, computers, installs, loads, fails, works, broken, brokenBefore?, problems, recipe, fix? }] }`:
 per plugin or app. `computers` is how many report or vote on it (a computer
 that does both counts once), `installs` how many of them report it, `loads`
 how many of those load it (an app: open it) and `fails` how many do not; `works`
@@ -187,6 +187,12 @@ and `broken` are the votes, `problems` the broken votes by problem
 `recipe` whether the library has a recipe for it (plugins only). Reports count
 for `days` (90). Only entries at least `min` (2) computers share are listed. No
 sign-in.
+
+`fix` comes from VST Environment's `fixes.json` (published at
+dguedry.github.io/vstenv/fixes.json, fetched at most hourly):
+`{ status: "fixed" | "known", version, note, issue? }`. With a fix, a
+"does not work" vote sent from an app version older than `version` counts in
+`brokenBefore`, not in `broken` or `problems`.
 
 `GET /v1/admin/compat` (admin) → `{ computers, plugins }`: the same for every
 entry, however few share it, each with `notes`: up to 20 "something else"

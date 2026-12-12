@@ -19,10 +19,16 @@ function card(x) {
   const lines = [];
   if (x.installs) lines.push(el('p', { class: 'needs' }, el('b', {}, `${pct(x.loads, x.installs)} ${app ? 'open' : 'start'}`),
     ` on ${plural(x.installs, 'computer')} that share it`));
-  if (x.works || x.broken) {
+  if (x.works || x.broken || x.brokenBefore) {
     const top = Object.entries(x.problems || {}).sort((a, b) => b[1] - a[1])[0];
     lines.push(el('p', { class: 'tally' }, el('span', { class: 'stars' }, `${x.works} say it works`),
-      x.broken ? `, ${x.broken} say it does not` + (top ? ` (most often: ${PROBLEMS[top[0]] || top[0]})` : '') : ''));
+      x.broken ? `, ${x.broken} say it does not` + (top ? ` (most often: ${PROBLEMS[top[0]] || top[0]})` : '') : '',
+      x.brokenBefore ? `; ${x.brokenBefore} said it did not before the fix` : ''));
+  }
+  if (x.fix) {
+    const issue = x.fix.issue ? el('a', { href: `https://github.com/dguedry/vstenv/issues/${x.fix.issue}` }, `#${x.fix.issue}`) : null;
+    lines.push(el('p', { class: 'about fix' }, el('b', {}, x.fix.status === 'fixed' ? `Fixed in VST Environment ${x.fix.version}: ` : 'Known problem: '),
+      x.fix.note, issue ? ' (' : null, issue, issue ? ')' : null));
   }
   const meta = [x.vendor, x.version && 'version ' + x.version, app ? 'store app' : x.format].filter(Boolean).join(' · ');
   return el('li', { class: 'sound' },

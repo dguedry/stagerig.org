@@ -848,6 +848,52 @@ async function latestVstenv (env) {
   return known;
 }
 
+// What VST Environment fixed (in which version) or knows to be a problem, per
+// plugin or store app: vstenv/fixes.json, published by CI beside latest.json.
+// Looked up at most once an hour like latest.json; the last good copy is kept.
+const VSTENV_FIXES = 'https://dguedry.github.io/vstenv/fixes.json';
+
+function cleanFixes (d) {
+  const out = [];
+  for (const f of (d && Array.isArray (d.fixes) ? d.fixes : []).slice (0, 500)) {
+    if (!f || !Array.isArray (f.names) || !['fixed', 'known'].includes (f.status)) continue;
+    const fixedIn = String (f.fixed_in || '');
+    if (f.status === 'fixed' && !/^[0-9][0-9.]{0,19}$/.test (fixedIn)) continue;
+    out.push ({ names: f.names.map ((n) => String (n).toLowerCase().slice (0, 80)).slice (0, 20),
+                formats: Array.isArray (f.formats) ? f.formats.map ((x) => String (x).toUpperCase()) : [],
+                status: f.status, fixedIn: f.status === 'fixed' ? fixedIn : '', note: String (f.note || '').slice (0, 400),
+                issue: Number.isInteger (f.issue) && f.issue > 0 ? f.issue : 0 });
+  }
+  return out;
+}
+
+async function vstenvFixes (env) {
+  if (env.DEV_VSTENV_FIXES) return cleanFixes (JSON.parse (env.DEV_VSTENV_FIXES));
+  const row = await env.DB.prepare ("SELECT value FROM library_state WHERE key = 'vstenv_fixes'").first().catch (() => null);
+  const known = row ? JSON.parse (row.value) : null;
+  if (known && Date.now() - Date.parse (known.fetchedAt) < LATEST_MINUTES * 60000) return known.fixes;
+  try {
+    const r = await fetch (VSTENV_FIXES, { headers: { 'User-Agent': 'stagerig-library', 'Cache-Control': 'no-cache' } });
+    if (r.ok) {
+      const fixes = cleanFixes (await r.json());
+      await env.DB.prepare ("INSERT OR REPLACE INTO library_state (key, value) VALUES ('vstenv_fixes', ?)").bind (JSON.stringify ({ fixes, fetchedAt: now() })).run();
+      return fixes;
+    }
+    else console.log ('VST Environment fixes.json said', r.status);
+  } catch (e) { console.error ('VST Environment fixes.json did not answer', e); }
+  return known ? known.fixes : [];
+}
+
+// '0.1.215' style versions, compared part by part.
+function olderThan (a, b) {
+  const x = String (a || '').match (/\d+/g) || [], y = String (b || '').match (/\d+/g) || [];
+  for (let i = 0; i < Math.max (x.length, y.length); i++) {
+    const d = (+x[i] || 0) - (+y[i] || 0);
+    if (d) return d < 0;
+  }
+  return false;
+}
+
 // VST Environment's once-a-day update check: counted like StageRig's, and
 // answered with the newest version the Flatpak repository serves.
 async function appCheckIn (request, env) {
@@ -970,13 +1016,27 @@ async function compatTotals (env, min, notes = false) {
     `SELECT format, MIN(name) AS name, COUNT(*) AS installs, SUM(status IN ('loads', 'opens')) AS loads, SUM(status = 'fails') AS fails, MAX(version) AS version
      FROM compat WHERE day >= ? GROUP BY format, lower(name)`).bind (since).all();
   for (const x of reports.results) Object.assign (entry (x.format, x.name), { installs: x.installs, loads: x.loads, fails: x.fails, version: x.version || '' });
+  const fixes = await vstenvFixes (env).catch (() => []);
+  const fixFor = (format, name) => {
+    const k = String (name).toLowerCase(), f = format === 'APP' ? 'APP' : format;
+    const found = fixes.filter ((x) => x.names.includes (k) && (!x.formats.length || x.formats.includes (f)));
+    return found.sort ((a, b) => (a.status === 'fixed') - (b.status === 'fixed') || (olderThan (a.fixedIn, b.fixedIn) ? -1 : 1)).pop() || null;
+  };
+  // A "does not work" given with a version older than the fix counts apart, as
+  // said before the fix, and no longer against the plugin.
   const votes = await env.DB.prepare (
-    `SELECT format, MIN(name) AS name, verdict, problem, COUNT(*) AS n, MAX(version) AS version
-     FROM compat_votes WHERE day >= ? GROUP BY format, lower(name), verdict, problem`).bind (voteSince).all();
+    `SELECT format, MIN(name) AS name, verdict, problem, appVersion, COUNT(*) AS n, MAX(version) AS version
+     FROM compat_votes WHERE day >= ? GROUP BY format, lower(name), verdict, problem, appVersion`).bind (voteSince).all();
   for (const x of votes.results) {
-    const e = entry (x.format, x.name);
-    if (x.verdict === 'works') e.works += x.n; else { e.broken += x.n; if (x.problem) e.problems[x.problem] = (e.problems[x.problem] || 0) + x.n; }
+    const e = entry (x.format, x.name), fix = fixFor (x.format, x.name);
+    if (x.verdict === 'works') e.works += x.n;
+    else if (fix && fix.status === 'fixed' && olderThan (x.appVersion, fix.fixedIn)) e.brokenBefore = (e.brokenBefore || 0) + x.n;
+    else { e.broken += x.n; if (x.problem) e.problems[x.problem] = (e.problems[x.problem] || 0) + x.n; }
     if (!e.version || (x.version && x.version > e.version)) e.version = x.version || e.version;
+  }
+  for (const e of out.values()) {
+    const fix = fixFor (e.format === 'App' ? 'APP' : e.format, e.name);
+    if (fix) e.fix = { status: fix.status, version: fix.fixedIn, note: fix.note, ...(fix.issue ? { issue: fix.issue } : {}) };
   }
   const computers = await env.DB.prepare (
     `SELECT format, lower(name) AS k, COUNT(DISTINCT install) AS n FROM

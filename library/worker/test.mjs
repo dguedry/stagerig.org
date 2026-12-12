@@ -490,7 +490,7 @@ else console.log ('  (signing in by email is not set up here: skipped)');
   r = await vote (other, { verdict: 'broken', problem: 'licence', vendor: 'Test Maker', version: '1.2.4' });
   ok (r.status === 200, 'another computer says the licence fails, without having shared a report');
   r = await call ('GET', '/v1/compat');
-  ok (r.status === 200 && !r.data.plugins.some ((p) => p.name.toLowerCase() === plugin.toLowerCase()), 'two computers are still too few for the public list');
+  ok (r.status === 200 && r.data.plugins.some ((p) => p.name.toLowerCase() === plugin.toLowerCase()), 'two computers put it on the public list');
   if (admin.admin) {
     r = await call ('GET', '/v1/admin/compat', { token: admin.token });
     const mine = r.data.plugins?.find ((p) => p.name.toLowerCase() === plugin.toLowerCase() && p.format === 'VST3');
@@ -509,6 +509,22 @@ else console.log ('  (signing in by email is not set up here: skipped)');
     ok (mine && mine.notes.length === 1 && !/[\\/]/.test (mine.notes[0]) && mine.broken === 1 && mine.works === 0, 'admins read the sentence, with no path in it');
     r = await call ('GET', '/v1/compat');
     ok (!JSON.stringify (r.data).includes ('Crackles'), 'the public list never has the sentences');
+  }
+
+  // fixes.json (wrangler dev --var 'DEV_VSTENV_FIXES:{"fixes":[{"names":["Fix Test Synth"],"status":"fixed","fixed_in":"0.1.300","note":"n","issue":7},{"names":["Known Test Synth"],"formats":["VST2"],"status":"known","note":"k"}]}')
+  if (admin.admin) {
+    await call ('POST', '/v1/compat/vote', { body: { id: machine, v: '0.1.206', distro: 'fedora', format: 'VST3', name: 'Fix Test Synth', verdict: 'broken', problem: 'display' } });
+    await call ('POST', '/v1/compat/vote', { body: { id: other, v: '0.1.300', distro: 'arch', format: 'VST3', name: 'Fix Test Synth', verdict: 'broken', problem: 'crash' } });
+    await call ('POST', '/v1/compat/vote', { body: { id: other, v: '0.1.300', distro: 'arch', format: 'VST2', name: 'Known Test Synth', verdict: 'works' } });
+    r = await call ('GET', '/v1/admin/compat', { token: admin.token });
+    const fixed = r.data.plugins?.find ((p) => p.name === 'Fix Test Synth'), known = r.data.plugins?.find ((p) => p.name === 'Known Test Synth');
+    if (!fixed?.fix) console.log ('  (skipped: start wrangler dev with DEV_VSTENV_FIXES for the fixes checks)');
+    else {
+      ok (fixed.fix.status === 'fixed' && fixed.fix.version === '0.1.300' && fixed.fix.note === 'n' && fixed.fix.issue === 7, 'a plugin carries its fix from fixes.json');
+      ok (fixed.brokenBefore >= 1 && fixed.broken >= 1 && fixed.problems.crash >= 1 && !fixed.problems.display,
+          '"does not work" from before the fix counts apart; from the fixed version it still counts');
+      ok (known?.fix?.status === 'known' && known.fix.note === 'k', 'a known problem is shown for its format');
+    }
   }
 }
 
