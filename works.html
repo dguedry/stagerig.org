@@ -58,11 +58,19 @@
       <button type="button" role="tab" data-kind="all" aria-selected="true">Everything</button>
       <button type="button" role="tab" data-kind="plugins" aria-selected="false">Plugins</button>
       <button type="button" role="tab" data-kind="apps" aria-selected="false">Store apps</button>
+      <button type="button" role="tab" data-kind="fixed" aria-selected="false">Fixed</button>
+      <button type="button" role="tab" data-kind="known" aria-selected="false">Known problems</button>
     </div>
   </div>
 
   <p class="lib-status" id="status" aria-live="polite">Loading&hellip;</p>
   <ul class="sounds" id="list"></ul>
+  <section id="fixes-section" hidden>
+    <h3 class="fixes-head" id="fixes-title">Fixes and known problems</h3>
+    <p class="lib-status" id="fixes-about">What VST Environment fixed, and in which version, and problems
+      we know about with a way around them. Listed whether or not anyone has shared the plugin yet.</p>
+    <ul class="sounds" id="fixes"></ul>
+  </section>
 
   <p class="rig-note">To add yours: in VST Environment, <b>Health &#9656; Share which plugins
     and apps work</b>, and the <b>Works?</b> button beside a plugin on the Plugins page.
@@ -87,6 +95,6 @@
     to their makers, and none of these projects is affiliated with them.</p>
 </footer>
 
-<script type="module" src="works.js?v=2"></script>
+<script type="module" src="works.js?v=3"></script>
 </body>
 </html>

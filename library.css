@@ -166,3 +166,8 @@ button.button.star.on { border-color: var(--amber); color: var(--amber); }
 .sound .note-empty { margin: 0; color: #7f93a8; font-size: 14px; }
 .sound .note-write { display: flex; gap: 8px; }
 .sound .note-write input { flex: 1; min-width: 0; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: none; color: var(--text); font: inherit; font-size: 15px; }
+
+/* works.html: fixes and known problems, from VST Environment's fixes.json */
+#fixes-section { margin-top: 48px; }
+.fixes-head { margin: 0 0 6px; font-size: 22px; }
+.sound .fix b { color: var(--text, inherit); }

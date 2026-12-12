@@ -3,7 +3,7 @@
 const API = new URLSearchParams(location.search).has('dev') ? 'http://127.0.0.1:8787/v1' : 'https://library.stagerig.org/v1';
 const $ = (id) => document.getElementById(id);
 const PROBLEMS = { 'no-sound': 'no sound', display: 'its window draws wrong', licence: 'licence or sign-in', crash: 'crashes while in use', other: 'something else' };
-let items = [], kind = 'all';
+let items = [], fixes = [], kind = 'all';
 
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
@@ -38,27 +38,65 @@ function card(x) {
     x.recipe ? el('p', { class: 'about' }, 'People shared a ', el('a', { href: 'library.html#recipes' }, 'recipe'), ' that made it work for them.') : null);
 }
 
-function render() {
-  const q = $('search').value.trim().toLowerCase();
-  const shown = items.filter((x) => (kind === 'all' || (kind === 'apps') === (x.format === 'App'))
-    && (!q || `${x.name} ${x.vendor} ${x.format}`.toLowerCase().includes(q)));
-  $('list').replaceChildren(...shown.map(card));
-  $('status').textContent = !items.length
-    ? 'Nothing yet: a plugin or app is listed once two computers share it. Turn sharing on in VST Environment to add yours.'
-    : shown.length ? `${shown.length} shown.` : 'Nothing matches this search.';
+// A fixes.json entry as a card: what was fixed (newest first) or the known problem,
+// with what people say when the plugin is listed above.
+const newer = (a, b) => {
+  const x = (a.version || '').split('.').map(Number), y = (b.version || '').split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (y[i] || 0) - (x[i] || 0);
+  return a.name.localeCompare(b.name);
+};
+function fixCard(f) {
+  const listed = items.filter((x) => f.names.includes(x.name.toLowerCase()) && (!f.formats.length || f.formats.includes(x.format)));
+  const meta = [f.formats.length ? f.formats.join(', ') : 'every format', f.status === 'fixed' ? 'version ' + f.version : 'not fixed yet'].join(' · ');
+  const issue = f.issue ? el('a', { href: `https://github.com/dguedry/vstenv/issues/${f.issue}` }, `#${f.issue}`) : null;
+  const said = listed.map((x) => el('p', { class: 'tally' }, `${x.format}: `, el('span', { class: 'stars' }, `${x.works} say it works`),
+    x.broken ? `, ${x.broken} say it does not` : '', x.brokenBefore ? `; ${x.brokenBefore} said it did not before the fix` : ''));
+  return el('li', { class: 'sound' },
+    el('div', { class: 'sound-head' }, el('h3', {}, f.name)),
+    el('p', { class: 'meta' }, meta),
+    el('p', { class: 'about fix' }, el('b', {}, f.status === 'fixed' ? `Fixed in VST Environment ${f.version}: ` : 'Known problem: '),
+      f.note, issue ? ' (' : null, issue, issue ? ')' : null),
+    ...said);
 }
 
-for (const b of document.querySelectorAll('#kinds button')) b.addEventListener('click', () => {
+function render() {
+  const q = $('search').value.trim().toLowerCase();
+  const fixView = kind === 'fixed' || kind === 'known';
+  const shown = fixView ? [] : items.filter((x) => (kind === 'all' || (kind === 'apps') === (x.format === 'App'))
+    && (!q || `${x.name} ${x.vendor} ${x.format}`.toLowerCase().includes(q)));
+  const app = (f) => f.formats.length > 0 && f.formats.every((x) => x === 'App');
+  const fx = fixes.filter((f) => (kind === 'all' || (fixView ? kind === f.status : (kind === 'apps') === app(f)))
+    && (!q || `${f.name} ${f.names.join(' ')} ${f.note}`.toLowerCase().includes(q)))
+    .sort((a, b) => (a.status === b.status ? 0 : a.status === 'fixed' ? -1 : 1) || newer(a, b));
+  $('list').replaceChildren(...shown.map(card));
+  $('list').hidden = fixView;
+  $('fixes').replaceChildren(...fx.map(fixCard));
+  $('fixes-section').hidden = !fx.length;
+  $('fixes-title').textContent = kind === 'fixed' ? 'Fixed' : kind === 'known' ? 'Known problems' : 'Fixes and known problems';
+  $('status').textContent = fixView
+    ? (fx.length ? `${fx.length} shown.` : q ? 'Nothing matches this search.' : kind === 'fixed' ? 'No fixes listed yet.' : 'No known problems listed.')
+    : !items.length
+      ? 'Nothing yet: a plugin or app is listed once two computers share it. Turn sharing on in VST Environment to add yours.'
+      : shown.length ? `${shown.length} shown.` : 'Nothing matches this search.';
+}
+
+// A tab can be linked to: works.html#fixed, #known, #apps, #plugins.
+function choose(b, push) {
   kind = b.dataset.kind;
   for (const o of document.querySelectorAll('#kinds button')) o.setAttribute('aria-selected', String(o === b));
+  if (push) history.replaceState(null, '', kind === 'all' ? location.pathname + location.search : '#' + kind);
   render();
-});
+}
+for (const b of document.querySelectorAll('#kinds button')) b.addEventListener('click', () => choose(b, true));
+const linked = document.querySelector(`#kinds button[data-kind="${CSS.escape(location.hash.slice(1))}"]`);
+if (linked) choose(linked, false);
 $('search').addEventListener('input', render);
 
 try {
   const r = await fetch(API + '/compat', { headers: { Accept: 'application/json' } });
   if (!r.ok) throw new Error(String(r.status));
-  items = (await r.json()).plugins || [];
+  const d = await r.json();
+  items = d.plugins || []; fixes = d.fixes || [];
   render();
 } catch (e) {
   $('status').textContent = 'The list could not be loaded just now. Try again in a minute.';

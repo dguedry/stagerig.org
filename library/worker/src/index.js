@@ -859,7 +859,7 @@ function cleanFixes (d) {
     if (!f || !Array.isArray (f.names) || !['fixed', 'known'].includes (f.status)) continue;
     const fixedIn = String (f.fixed_in || '');
     if (f.status === 'fixed' && !/^[0-9][0-9.]{0,19}$/.test (fixedIn)) continue;
-    out.push ({ names: f.names.map ((n) => String (n).toLowerCase().slice (0, 80)).slice (0, 20),
+    out.push ({ title: String (f.names[0]).slice (0, 80), names: f.names.map ((n) => String (n).toLowerCase().slice (0, 80)).slice (0, 20),
                 formats: Array.isArray (f.formats) ? f.formats.map ((x) => String (x).toUpperCase()) : [],
                 status: f.status, fixedIn: f.status === 'fixed' ? fixedIn : '', note: String (f.note || '').slice (0, 400),
                 issue: Number.isInteger (f.issue) && f.issue > 0 ? f.issue : 0 });
@@ -1060,8 +1060,16 @@ async function compatTotals (env, min, notes = false) {
     .sort ((a, b) => (b.computers - a.computers) || a.name.localeCompare (b.name)).slice (0, 3000);
 }
 
+// Every fix and known problem, whether or not enough computers report the plugin
+// for it to be listed: they are the project's own words, not anyone's report.
+async function publicFixes (env) {
+  return (await vstenvFixes (env).catch (() => [])).map ((f) => ({
+    name: f.title || f.names[0], names: f.names, formats: f.formats.map ((x) => x === 'APP' ? 'App' : x), status: f.status,
+    version: f.fixedIn, note: f.note, ...(f.issue ? { issue: f.issue } : {}) }));
+}
+
 async function compatList (request, env) {
-  return json ({ min: COMPAT_MIN, days: COMPAT_DAYS, plugins: await compatTotals (env, COMPAT_MIN) });
+  return json ({ min: COMPAT_MIN, days: COMPAT_DAYS, plugins: await compatTotals (env, COMPAT_MIN), fixes: await publicFixes (env) });
 }
 
 async function adminCompat (request, env) {

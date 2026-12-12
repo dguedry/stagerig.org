@@ -178,7 +178,7 @@ characters, slashes taken out, shown only to admins) or `none`, which takes the
 vote back. One vote per computer per plugin: a new one replaces the last. At
 most 200 votes a day from one computer. Votes count for a year.
 
-`GET /v1/compat` → `{ min, days, plugins: [{ name, format, vendor, version, computers, installs, loads, fails, works, broken, brokenBefore?, problems, recipe, fix? }] }`:
+`GET /v1/compat` → `{ min, days, fixes, plugins: [{ name, format, vendor, version, computers, installs, loads, fails, works, broken, brokenBefore?, problems, recipe, fix? }] }`:
 per plugin or app. `computers` is how many report or vote on it (a computer
 that does both counts once), `installs` how many of them report it, `loads`
 how many of those load it (an app: open it) and `fails` how many do not; `works`
@@ -192,7 +192,9 @@ sign-in.
 dguedry.github.io/vstenv/fixes.json, fetched at most hourly):
 `{ status: "fixed" | "known", version, note, issue? }`. With a fix, a
 "does not work" vote sent from an app version older than `version` counts in
-`brokenBefore`, not in `broken` or `problems`.
+`brokenBefore`, not in `broken` or `problems`. `fixes` is every entry of
+that file, listed or not: `[{ name, names, formats, status, version, note, issue? }]`
+(`names` lower-case, for matching; `formats` empty means every format).
 
 `GET /v1/admin/compat` (admin) → `{ computers, plugins }`: the same for every
 entry, however few share it, each with `notes`: up to 20 "something else"
