@@ -952,8 +952,10 @@ async function appCheckIn (request, env) {
 // Which Windows plugins load through yabridge, from the computers whose owner
 // turned the report on. A computer counts only after it checked in
 // (/v1/checkin) in the last 30 days; its report replaces its last one, at most
-// once a day. Totals are shown for a plugin once COMPAT_MIN computers report it.
-const COMPAT_MAX_PLUGINS = 1000, COMPAT_MIN = 2, COMPAT_DAYS = 90, COMPAT_REPORTS_A_DAY = 20000;
+// once a day. A plugin is listed once it started or was said to work on one computer (a
+// line names a plugin and never a computer); one that only failed waits for a
+// second computer, since one failure may be that computer's own.
+const COMPAT_MAX_PLUGINS = 1000, COMPAT_MIN = 1, COMPAT_DAYS = 90, COMPAT_REPORTS_A_DAY = 20000;
 // A computer's report replaces its last one at most this often: the app sends again the same day when
 // something new has a verdict (a store app opened after the report at startup).
 const COMPAT_RESEND_MINUTES = 10;
@@ -1211,7 +1213,7 @@ async function compatTotals (env, min, notes = false) {
     const n = await env.DB.prepare ("SELECT format, lower(name) AS k, note FROM compat_votes WHERE problem = 'other' AND note <> '' AND day >= ? ORDER BY day DESC LIMIT 2000").bind (voteSince).all();
     for (const x of n.results) { const e = out.get (key (x.format, x.k)); if (e && e.notes.length < 20) e.notes.push (x.note); }
   }
-  return [...out.values()].filter ((e) => e.computers >= min)
+  return [...out.values()].filter ((e) => e.computers >= min && (min <= 1 && !notes ? e.loads + e.works > 0 || e.computers >= 2 : true))
     .sort ((a, b) => (b.computers - a.computers) || a.name.localeCompare (b.name)).slice (0, 3000);
 }
 

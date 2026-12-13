@@ -473,13 +473,14 @@ else console.log ('  (signing in by email is not set up here: skipped)');
   const stranger = (stamp.toString (16) + 'f'.repeat (32)).slice (0, 32).replace (/^./, 'e');
   r = await report (stranger, 'loads');
   ok (r.status === 403, 'a computer that never checked in cannot report');
-  r = await report (machine, 'loads', [{ name: 'Bell\u0007 Tree', format: 'VST3', status: 'loads' }, { name: 'C:\\Users\\me\\x.dll', format: 'VST2', status: 'loads' }, { name: 'X', format: 'AU', status: 'loads' }, { name: 'Store ' + stamp, format: 'App', vendor: 'Test Maker', status: 'opens' }, { name: 'Wrong ' + stamp, format: 'App', status: 'loads' }, { name: 'Wrong ' + stamp, format: 'VST3', status: 'opens' },
+  r = await report (machine, 'loads', [{ name: 'Bell\u0007 Tree', format: 'VST3', status: 'loads' }, { name: 'C:\\Users\\me\\x.dll', format: 'VST2', status: 'loads' }, { name: 'X', format: 'AU', status: 'loads' }, { name: 'Store ' + stamp, format: 'App', vendor: 'Test Maker', status: 'opens' }, { name: 'Fails ' + stamp, format: 'VST3', status: 'fails' }, { name: 'Wrong ' + stamp, format: 'App', status: 'loads' }, { name: 'Wrong ' + stamp, format: 'VST3', status: 'opens' },
                                        { name: plugin, format: 'VST3', status: 'fails' }, { name: 'Y', format: 'VST2', status: 'maybe' }]);
-  ok (r.status === 200 && r.data.kept === 3, 'a report keeps its plugins and apps; a path, an unknown format or status and a repeat are dropped');
+  ok (r.status === 200 && r.data.kept === 4, 'a report keeps its plugins and apps; a path, an unknown format or status and a repeat are dropped');
   r = await report (machine, 'fails');
   ok (r.status === 200 && r.data.already === true, 'a second report within minutes changes nothing');
   r = await call ('GET', '/v1/compat');
-  ok (r.status === 200 && r.data.min >= 2 && !r.data.plugins.some ((p) => p.name === plugin), 'the public list leaves out a plugin fewer computers report than its minimum');
+  ok (r.status === 200 && r.data.min === 1 && r.data.plugins.some ((p) => p.name === plugin), 'the public list shows a plugin one computer reports');
+  ok (!r.data.plugins.some ((p) => p.name === 'Fails ' + stamp), 'a plugin that only failed, on one computer, waits for a second');
   r = await call ('POST', '/v1/compat', { body: { id: machine, v: 'x', plugins: [] } });
   ok (r.status === 400, 'a report that is not what VST Environment sends is refused');
   if (admin.admin) {
@@ -511,7 +512,7 @@ else console.log ('  (signing in by email is not set up here: skipped)');
   r = await vote (other, { verdict: 'broken', problem: 'licence', vendor: 'Test Maker', version: '1.2.4' });
   ok (r.status === 200, 'another computer says the licence fails, without having shared a report');
   r = await call ('GET', '/v1/compat');
-  ok (r.status === 200 && r.data.plugins.some ((p) => p.name.toLowerCase() === plugin.toLowerCase()), 'two computers put it on the public list');
+  ok (r.status === 200 && r.data.plugins.some ((p) => p.name.toLowerCase() === plugin.toLowerCase()), 'it stays on the public list with a second computer');
   if (admin.admin) {
     r = await call ('GET', '/v1/admin/compat', { token: admin.token });
     const mine = r.data.plugins?.find ((p) => p.name.toLowerCase() === plugin.toLowerCase() && p.format === 'VST3');

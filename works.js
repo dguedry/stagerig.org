@@ -76,7 +76,7 @@ function render() {
   $('status').textContent = fixView
     ? (fx.length ? `${fx.length} shown.` : q ? 'Nothing matches this search.' : kind === 'fixed' ? 'No fixes listed yet.' : 'No known problems listed.')
     : !items.length
-      ? 'Nothing yet: a plugin or app is listed once two computers share it. Turn sharing on in VST Environment to add yours.'
+      ? 'Nothing yet. Turn sharing on in VST Environment to add yours.'
       : shown.length ? `${shown.length} shown.` : 'Nothing matches this search.';
 }
 
