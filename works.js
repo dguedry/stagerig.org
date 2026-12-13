@@ -4,7 +4,7 @@ const API = new URLSearchParams(location.search).has('dev') ? 'http://127.0.0.1:
 const $ = (id) => document.getElementById(id);
 const PROBLEMS = { 'no-sound': 'no sound', display: 'its window draws wrong', licence: 'licence or sign-in', crash: 'crashes while in use', other: 'something else' };
 const PAGE = 60;
-let items = [], fixes = [], kind = 'all', limit = PAGE;
+let items = [], kind = 'all', limit = PAGE;
 
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
@@ -31,7 +31,8 @@ function card(x) {
     lines.push(el('p', { class: 'about fix' }, el('b', {}, x.fix.status === 'fixed' ? `Fixed in VST Environment ${x.fix.version}: ` : 'Known problem: '),
       x.fix.note, issue ? ' (' : null, issue, issue ? ')' : null));
   }
-  const meta = [x.vendor, x.version && 'version ' + x.version, app ? 'store app' : x.format].filter(Boolean).join(' · ');
+  if (x.unshared && x.fix.status === 'fixed') lines.push(el('p', { class: 'needs' }, 'Nobody has shared it since the fix, so it is not confirmed yet.'));
+  const meta = [x.vendor, x.version && 'version ' + x.version, app ? 'store app' : x.format || 'every format'].filter(Boolean).join(' · ');
   return el('li', { class: 'sound' },
     el('div', { class: 'sound-head' }, el('h3', {}, x.name)),
     el('p', { class: 'meta' }, meta),
@@ -39,51 +40,33 @@ function card(x) {
     x.recipe ? el('p', { class: 'about' }, 'People shared a ', el('a', { href: 'library.html#recipes' }, 'recipe'), ' that made it work for them.') : null);
 }
 
-// A fixes.json entry as a card: what was fixed (newest first) or the known problem,
-// with what people say when the plugin is listed above.
-const newer = (a, b) => {
-  const x = (a.version || '').split('.').map(Number), y = (b.version || '').split('.').map(Number);
-  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (y[i] || 0) - (x[i] || 0);
-  return a.name.localeCompare(b.name);
-};
-function fixCard(f) {
-  const listed = items.filter((x) => f.names.includes(x.name.toLowerCase()) && (!f.formats.length || f.formats.includes(x.format)));
-  const meta = [f.formats.length ? f.formats.join(', ') : 'every format', f.status === 'fixed' ? 'version ' + f.version : 'not fixed yet'].join(' · ');
-  const issue = f.issue ? el('a', { href: `https://github.com/dguedry/vstenv/issues/${f.issue}` }, `#${f.issue}`) : null;
-  const said = listed.map((x) => el('p', { class: 'tally' }, `${x.format}: `, el('span', { class: 'stars' }, `${x.works} ${x.works === 1 ? 'says' : 'say'} it works`),
-    x.broken ? `, ${x.broken} ${x.broken === 1 ? 'says' : 'say'} it does not` : '', x.brokenBefore ? `; ${x.brokenBefore} said it did not before the fix` : ''));
-  return el('li', { class: 'sound' },
-    el('div', { class: 'sound-head' }, el('h3', {}, f.name)),
-    el('p', { class: 'meta' }, meta),
-    el('p', { class: 'about fix' }, el('b', {}, f.status === 'fixed' ? `Fixed in VST Environment ${f.version}: ` : 'Known problem: '),
-      f.note, issue ? ' (' : null, issue, issue ? ')' : null),
-    ...said);
+// A fix or a known problem is a line on its plugin's card. One whose plugin nobody shares yet
+// gets a card of its own, last in the list, so a search still finds it.
+function withFixes(plugins, fixes) {
+  const out = plugins.slice();
+  for (const f of fixes) {
+    if (plugins.some((x) => f.names.includes(x.name.toLowerCase()) && (!f.formats.length || f.formats.includes(x.format)))) continue;
+    for (const format of f.formats.length ? f.formats : [''])
+      out.push({ name: f.name, format, vendor: '', version: '', installs: 0, loads: 0, works: 0, broken: 0, unshared: true, also: f.names.join(' '),
+                 fix: { status: f.status, version: f.version, note: f.note, issue: f.issue } });
+  }
+  return out;
 }
 
 function render() {
   const q = $('search').value.trim().toLowerCase();
-  const fixView = kind === 'fixed' || kind === 'known';
-  const shown = fixView ? [] : items.filter((x) => (kind === 'all' || (kind === 'apps') === (x.format === 'App'))
-    && (!q || `${x.name} ${x.vendor} ${x.format}`.toLowerCase().includes(q)));
-  const app = (f) => f.formats.length > 0 && f.formats.every((x) => x === 'App');
-  const fx = fixes.filter((f) => (kind === 'all' || (fixView ? kind === f.status : (kind === 'apps') === app(f)))
-    && (!q || `${f.name} ${f.names.join(' ')} ${f.note}`.toLowerCase().includes(q)))
-    .sort((a, b) => (a.status === b.status ? 0 : a.status === 'fixed' ? -1 : 1) || newer(a, b));
+  const shown = items.filter((x) => (kind === 'all' || (kind === 'known' ? x.fix?.status === 'known' : (kind === 'apps') === (x.format === 'App')))
+    && (!q || `${x.name} ${x.vendor} ${x.format} ${x.also || ''} ${x.fix ? x.fix.note : ''}`.toLowerCase().includes(q)));
   $('list').replaceChildren(...shown.slice(0, limit).map(card));
-  $('more').hidden = fixView || shown.length <= limit;
+  $('more').hidden = shown.length <= limit;
   $('more').textContent = `Show ${Math.min(PAGE, shown.length - limit)} more`;
-  $('list').hidden = fixView;
-  $('fixes').replaceChildren(...fx.map(fixCard));
-  $('fixes-section').hidden = !fx.length;
-  $('fixes-title').textContent = kind === 'fixed' ? 'Fixed' : kind === 'known' ? 'Known problems' : 'Fixes and known problems';
-  $('status').textContent = fixView
-    ? (fx.length ? `${fx.length} shown.` : q ? 'Nothing matches this search.' : kind === 'fixed' ? 'No fixes listed yet.' : 'No known problems listed.')
-    : !items.length
-      ? 'Nothing yet. Turn sharing on in VST Environment to add yours.'
-      : shown.length ? (shown.length > limit ? `Showing ${limit} of ${shown.length}. Search looks through all of them.` : `${shown.length} shown.`) : 'Nothing matches this search.';
+  $('status').textContent = !items.length
+    ? 'Nothing yet. Turn sharing on in VST Environment to add yours.'
+    : shown.length ? (shown.length > limit ? `Showing ${limit} of ${shown.length}. Search looks through all of them.` : `${shown.length} shown.`)
+      : q ? 'Nothing matches this search.' : kind === 'known' ? 'No known problems listed.' : 'Nothing matches this search.';
 }
 
-// A tab can be linked to: works.html#fixed, #known, #apps, #plugins.
+// A tab can be linked to: works.html#known, #apps, #plugins.
 function choose(b, push) {
   kind = b.dataset.kind; limit = PAGE;
   for (const o of document.querySelectorAll('#kinds button')) o.setAttribute('aria-selected', String(o === b));
@@ -100,7 +83,7 @@ try {
   const r = await fetch(API + '/compat', { headers: { Accept: 'application/json' } });
   if (!r.ok) throw new Error(String(r.status));
   const d = await r.json();
-  items = d.plugins || []; fixes = d.fixes || [];
+  items = withFixes(d.plugins || [], d.fixes || []);
   render();
 } catch (e) {
   $('status').textContent = 'The list could not be loaded just now. Try again in a minute.';
