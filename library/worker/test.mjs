@@ -561,8 +561,10 @@ else console.log ('  (signing in by email is not set up here: skipped)');
   // The log with a "crashes" answer
   {
     const say = (body) => call ('POST', '/v1/compat/vote', { body: { id: machine, v: '0.1.238', distro: 'fedora', format: 'VST3', name: 'Log Test Synth', verdict: 'broken', ...body } });
-    r = await say ({ problem: 'display', log: 'must not be kept' });
-    ok (r.status === 200 && r.data.logged === false, 'a log is kept only with "crashes"');
+    r = await say ({ verdict: 'works', log: 'must not be kept' });
+    ok (r.status === 200 && !r.data.logged, 'a log is never kept with "works"');
+    r = await say ({ problem: 'other', note: 'never opens', log: 'kept' });
+    ok (r.status === 200 && r.data.logged === true, 'a log may come with any "does not work" answer');
     r = await say ({ problem: 'crash', log: 'x'.repeat (70000) + ' the end\u0007' });
     ok (r.status === 200 && r.data.logged === true, 'a log sent with "crashes" is kept');
     r = await call ('GET', '/v1/admin/compat/logs');

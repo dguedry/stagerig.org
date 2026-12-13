@@ -1029,8 +1029,8 @@ async function compatVote (request, env) {
   const install = await compatInstall (env, id), day = now().slice (0, 10);
   const forget = env.DB.prepare ('DELETE FROM compat_notify WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name);
   const forgetLog = env.DB.prepare ('DELETE FROM compat_logs WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name);
-  // The plugin's log, when the person chose to send it with "crashes": text only, the end of it.
-  const log = problem === 'crash' && typeof body.log === 'string' ? body.log.replace (/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').slice (-LOG_MAX) : '';
+  // The plugin's log, when the person chose to send it with a "does not work" answer: text only, the end of it.
+  const log = verdict === 'broken' && typeof body.log === 'string' ? body.log.replace (/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').slice (-LOG_MAX) : '';
   if (verdict === 'none') {
     await env.DB.batch ([env.DB.prepare ('DELETE FROM compat_votes WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name), forget, forgetLog]);
     return json ({ ok: true });
@@ -1068,7 +1068,7 @@ async function compatVote (request, env) {
   return json ({ ok: true, notify, logged });
 }
 
-// The logs people sent with a "crashes" answer, for admins: the list, or one log (?format=&name=&n=).
+// The logs people sent with a "does not work" answer, for admins: the list, or one log (?format=&name=&n=).
 const LOG_MAX = 64000, LOG_DAYS = 90, LOGS_EACH = 30;
 
 async function adminCompatLogs (request, env) {

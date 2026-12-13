@@ -169,7 +169,7 @@ function render() {
     tile(data.said.filter((x) => x.fix?.state !== 'unconfirmed').length, 'said not to work, not fixed', '#said'),
     tile(data.said.filter((x) => x.fix?.state === 'unconfirmed').length, 'fixed, waiting for someone to confirm', '#said'),
     tile(failing.length, 'fail to start', '#fails'),
-    tile(data.logs.reduce((n, l) => n + l.logs, 0), 'crash logs', '#said'),
+    tile(data.logs.reduce((n, l) => n + l.logs, 0), 'logs sent', '#said'),
     tile(data.reports.length, 'flagged in the library', '#reports'));
 
   $('said').replaceChildren(...(data.said.length ? data.said.map((x) => el('li', {},
