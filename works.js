@@ -3,7 +3,8 @@
 const API = new URLSearchParams(location.search).has('dev') ? 'http://127.0.0.1:8787/v1' : 'https://library.stagerig.org/v1';
 const $ = (id) => document.getElementById(id);
 const PROBLEMS = { 'no-sound': 'no sound', display: 'its window draws wrong', licence: 'licence or sign-in', crash: 'crashes while in use', other: 'something else' };
-let items = [], fixes = [], kind = 'all';
+const PAGE = 60;
+let items = [], fixes = [], kind = 'all', limit = PAGE;
 
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
@@ -21,8 +22,8 @@ function card(x) {
     ` on ${plural(x.installs, 'computer')} that share it`));
   if (x.works || x.broken || x.brokenBefore) {
     const top = Object.entries(x.problems || {}).sort((a, b) => b[1] - a[1])[0];
-    lines.push(el('p', { class: 'tally' }, el('span', { class: 'stars' }, `${x.works} say it works`),
-      x.broken ? `, ${x.broken} say it does not` + (top ? ` (most often: ${PROBLEMS[top[0]] || top[0]})` : '') : '',
+    lines.push(el('p', { class: 'tally' }, el('span', { class: 'stars' }, `${x.works} ${x.works === 1 ? 'says' : 'say'} it works`),
+      x.broken ? `, ${x.broken} ${x.broken === 1 ? 'says' : 'say'} it does not` + (top ? ` (most often: ${PROBLEMS[top[0]] || top[0]})` : '') : '',
       x.brokenBefore ? `; ${x.brokenBefore} said it did not before the fix` : ''));
   }
   if (x.fix) {
@@ -49,8 +50,8 @@ function fixCard(f) {
   const listed = items.filter((x) => f.names.includes(x.name.toLowerCase()) && (!f.formats.length || f.formats.includes(x.format)));
   const meta = [f.formats.length ? f.formats.join(', ') : 'every format', f.status === 'fixed' ? 'version ' + f.version : 'not fixed yet'].join(' · ');
   const issue = f.issue ? el('a', { href: `https://github.com/dguedry/vstenv/issues/${f.issue}` }, `#${f.issue}`) : null;
-  const said = listed.map((x) => el('p', { class: 'tally' }, `${x.format}: `, el('span', { class: 'stars' }, `${x.works} say it works`),
-    x.broken ? `, ${x.broken} say it does not` : '', x.brokenBefore ? `; ${x.brokenBefore} said it did not before the fix` : ''));
+  const said = listed.map((x) => el('p', { class: 'tally' }, `${x.format}: `, el('span', { class: 'stars' }, `${x.works} ${x.works === 1 ? 'says' : 'say'} it works`),
+    x.broken ? `, ${x.broken} ${x.broken === 1 ? 'says' : 'say'} it does not` : '', x.brokenBefore ? `; ${x.brokenBefore} said it did not before the fix` : ''));
   return el('li', { class: 'sound' },
     el('div', { class: 'sound-head' }, el('h3', {}, f.name)),
     el('p', { class: 'meta' }, meta),
@@ -68,7 +69,9 @@ function render() {
   const fx = fixes.filter((f) => (kind === 'all' || (fixView ? kind === f.status : (kind === 'apps') === app(f)))
     && (!q || `${f.name} ${f.names.join(' ')} ${f.note}`.toLowerCase().includes(q)))
     .sort((a, b) => (a.status === b.status ? 0 : a.status === 'fixed' ? -1 : 1) || newer(a, b));
-  $('list').replaceChildren(...shown.map(card));
+  $('list').replaceChildren(...shown.slice(0, limit).map(card));
+  $('more').hidden = fixView || shown.length <= limit;
+  $('more').textContent = `Show ${Math.min(PAGE, shown.length - limit)} more`;
   $('list').hidden = fixView;
   $('fixes').replaceChildren(...fx.map(fixCard));
   $('fixes-section').hidden = !fx.length;
@@ -77,12 +80,12 @@ function render() {
     ? (fx.length ? `${fx.length} shown.` : q ? 'Nothing matches this search.' : kind === 'fixed' ? 'No fixes listed yet.' : 'No known problems listed.')
     : !items.length
       ? 'Nothing yet. Turn sharing on in VST Environment to add yours.'
-      : shown.length ? `${shown.length} shown.` : 'Nothing matches this search.';
+      : shown.length ? (shown.length > limit ? `Showing ${limit} of ${shown.length}. Search looks through all of them.` : `${shown.length} shown.`) : 'Nothing matches this search.';
 }
 
 // A tab can be linked to: works.html#fixed, #known, #apps, #plugins.
 function choose(b, push) {
-  kind = b.dataset.kind;
+  kind = b.dataset.kind; limit = PAGE;
   for (const o of document.querySelectorAll('#kinds button')) o.setAttribute('aria-selected', String(o === b));
   if (push) history.replaceState(null, '', kind === 'all' ? location.pathname + location.search : '#' + kind);
   render();
@@ -90,7 +93,8 @@ function choose(b, push) {
 for (const b of document.querySelectorAll('#kinds button')) b.addEventListener('click', () => choose(b, true));
 const linked = document.querySelector(`#kinds button[data-kind="${CSS.escape(location.hash.slice(1))}"]`);
 if (linked) choose(linked, false);
-$('search').addEventListener('input', render);
+$('search').addEventListener('input', () => { limit = PAGE; render(); });
+$('more').addEventListener('click', () => { limit += PAGE; render(); });
 
 try {
   const r = await fetch(API + '/compat', { headers: { Accept: 'application/json' } });
