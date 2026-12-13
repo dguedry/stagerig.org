@@ -548,6 +548,27 @@ else console.log ('  (signing in by email is not set up here: skipped)');
     }
   }
 
+  // The log with a "crashes" answer
+  {
+    const say = (body) => call ('POST', '/v1/compat/vote', { body: { id: machine, v: '0.1.238', distro: 'fedora', format: 'VST3', name: 'Log Test Synth', verdict: 'broken', ...body } });
+    r = await say ({ problem: 'display', log: 'must not be kept' });
+    ok (r.status === 200 && r.data.logged === false, 'a log is kept only with "crashes"');
+    r = await say ({ problem: 'crash', log: 'x'.repeat (70000) + ' the end\u0007' });
+    ok (r.status === 200 && r.data.logged === true, 'a log sent with "crashes" is kept');
+    r = await call ('GET', '/v1/admin/compat/logs');
+    ok (r.status === 401 || r.status === 403, 'the logs are not public');
+    if (admin.admin) {
+      r = await call ('GET', '/v1/admin/compat/logs', { token: admin.token });
+      ok (r.data.plugins?.some ((p) => p.name === 'Log Test Synth' && p.logs >= 1), 'an admin sees which plugins have logs');
+      r = await call ('GET', '/v1/admin/compat/logs?format=VST3&name=log%20test%20synth', { token: admin.token });
+      const got = r.data.logs?.[0]?.log || '';
+      ok (got.length === 64000 && got.endsWith (' the end '), 'and reads one: its end, with control characters taken out');
+      await say ({ problem: 'crash' });
+      r = await call ('GET', '/v1/admin/compat/logs?format=VST3&name=Log%20Test%20Synth', { token: admin.token });
+      ok (r.data.logs?.length === 0, 'answering again without the log forgets it');
+    }
+  }
+
   // "Email me when it's fixed" (needs DEV_FAKE_MAIL, and DEV_VSTENV_FIXES as above with --var DEV_LATEST_VSTENV:0.1.300)
   {
     const broken = (name, extra) => call ('POST', '/v1/compat/vote', { body: { id: machine, v: '0.1.206', distro: 'fedora', format: 'VST3', name, verdict: 'broken', problem: 'crash', ...extra } });

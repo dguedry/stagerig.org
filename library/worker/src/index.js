@@ -1026,8 +1026,11 @@ async function compatVote (request, env) {
   if (email && (email.length > 254 || !EMAIL_RE.test (email))) throw new Fail (400, 'That does not look like an email address');
   const install = await compatInstall (env, id), day = now().slice (0, 10);
   const forget = env.DB.prepare ('DELETE FROM compat_notify WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name);
+  const forgetLog = env.DB.prepare ('DELETE FROM compat_logs WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name);
+  // The plugin's log, when the person chose to send it with "crashes": text only, the end of it.
+  const log = problem === 'crash' && typeof body.log === 'string' ? body.log.replace (/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').slice (-LOG_MAX) : '';
   if (verdict === 'none') {
-    await env.DB.batch ([env.DB.prepare ('DELETE FROM compat_votes WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name), forget]);
+    await env.DB.batch ([env.DB.prepare ('DELETE FROM compat_votes WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name), forget, forgetLog]);
     return json ({ ok: true });
   }
   const mine = await env.DB.prepare ('SELECT COUNT(*) AS n FROM compat_votes WHERE install = ? AND day = ?').bind (install, day).first();
@@ -1038,8 +1041,18 @@ async function compatVote (request, env) {
     env.DB.prepare ('DELETE FROM compat_votes WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name),
     env.DB.prepare ('INSERT INTO compat_votes (install, format, name, vendor, version, verdict, problem, note, appVersion, distro, day) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
       .bind (install, format, name, compatText (body.vendor, 60), compatText (body.version, 30), verdict, problem, note, appVersion, distro, day),
-    forget,
+    forget, forgetLog,
   ]);
+  let logged = false;
+  if (log.trim()) {
+    await env.DB.prepare ('DELETE FROM compat_logs WHERE at < ?').bind (new Date (Date.now() - LOG_DAYS * 86400000).toISOString()).run();
+    const have = await env.DB.prepare ('SELECT COUNT(*) AS n FROM compat_logs WHERE install = ?').bind (install).first();
+    if ((have?.n || 0) < LOGS_EACH) {
+      await env.DB.prepare ('INSERT OR REPLACE INTO compat_logs (install, format, name, log, appVersion, distro, at) VALUES (?,?,?,?,?,?,?)')
+        .bind (install, format, name, log, appVersion, distro, now()).run();
+      logged = true;
+    }
+  }
   let notify = false;
   if (email) {
     const waiting = await env.DB.prepare ('SELECT COUNT(*) AS n FROM compat_notify WHERE install = ?').bind (install).first();
@@ -1050,7 +1063,24 @@ async function compatVote (request, env) {
       notify = true;
     }
   }
-  return json ({ ok: true, notify });
+  return json ({ ok: true, notify, logged });
+}
+
+// The logs people sent with a "crashes" answer, for admins: the list, or one log (?format=&name=&n=).
+const LOG_MAX = 64000, LOG_DAYS = 90, LOGS_EACH = 30;
+
+async function adminCompatLogs (request, env) {
+  await needAdmin (request, env);
+  const q = new URL (request.url).searchParams;
+  const since = new Date (Date.now() - LOG_DAYS * 86400000).toISOString();
+  if (q.get ('name')) {
+    const rows = (await env.DB.prepare ('SELECT log, appVersion, distro, at FROM compat_logs WHERE format = ? AND lower(name) = lower(?) AND at >= ? ORDER BY at DESC LIMIT 20')
+      .bind (String (q.get ('format') || '').toUpperCase(), q.get ('name'), since).all()).results || [];
+    return json ({ logs: rows });
+  }
+  const rows = (await env.DB.prepare ('SELECT format, name, COUNT(*) AS logs, MAX(at) AS newest FROM compat_logs WHERE at >= ? GROUP BY format, lower(name) ORDER BY newest DESC LIMIT 500')
+    .bind (since).all()).results || [];
+  return json ({ plugins: rows });
 }
 
 // ---- "Email me when it's fixed" -------------------------------------------------------
@@ -1251,6 +1281,7 @@ const routes = [
   ['POST',   /^\/v1\/compat\/vote$/,                 (q, e) => compatVote (q, e)],
   ['POST',   /^\/v1\/dev\/notify-fixed$/,           (q, e) => devNotifyFixed (q, e)],
   ['GET',    /^\/v1\/admin\/compat$/,                (q, e) => adminCompat (q, e)],
+  ['GET',    /^\/v1\/admin\/compat\/logs$/,          (q, e) => adminCompatLogs (q, e)],
   ['GET',    /^\/v1\/admin\/players$/,               (q, e) => adminPlayers (q, e)],
   ['GET',    /^\/v1\/admin\/reports$/,               (q, e) => adminReports (q, e)],
   ['DELETE', /^\/v1\/admin\/reports\/([A-Za-z0-9]+)$/, (q, e, m) => adminDismiss (q, e, m[1])],
