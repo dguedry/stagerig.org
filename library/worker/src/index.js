@@ -1096,7 +1096,24 @@ async function adminCompatSaid (request, env) {
             EXISTS (SELECT 1 FROM compat_notify n WHERE n.install = v.install AND n.format = v.format AND lower(n.name) = lower(v.name)) AS mail,
             EXISTS (SELECT 1 FROM compat_logs l WHERE l.install = v.install AND l.format = v.format AND lower(l.name) = lower(v.name)) AS log
      FROM compat_votes v WHERE v.verdict = 'broken' AND v.day >= ? ORDER BY v.day DESC, v.name LIMIT 300`).bind (since).all()).results || [];
-  return json ({ said: rows.map ((x) => ({ ...x, format: x.format === 'APP' ? 'App' : x.format, mail: !!x.mail, log: !!x.log })) });
+  // An answer older than a fix for it says "we think this is fixed"; once somebody on the fixed
+  // version (or a later one) says it works, the fix is confirmed and the old answer leaves the list.
+  // One given on the fixed version or later says the fix did not hold.
+  const fixes = await vstenvFixes (env).catch (() => []);
+  const works = (await env.DB.prepare ("SELECT format, lower(name) AS k, appVersion FROM compat_votes WHERE verdict = 'works' AND day >= ?").bind (since).all()).results || [];
+  let confirmed = 0;
+  const said = [];
+  for (const x of rows) {
+    const fix = fixFor (fixes, x.format, x.name);
+    const line = { ...x, format: x.format === 'APP' ? 'App' : x.format, mail: !!x.mail, log: !!x.log };
+    if (fix && fix.status === 'fixed') {
+      const before = olderThan (x.appVersion, fix.fixedIn);
+      if (before && works.some ((w) => w.format === x.format && w.k === String (x.name).toLowerCase() && !olderThan (w.appVersion, fix.fixedIn))) { ++confirmed; continue; }
+      line.fix = { version: fix.fixedIn, state: before ? 'unconfirmed' : 'again', ...(fix.issue ? { issue: fix.issue } : {}) };
+    } else if (fix) line.fix = { state: 'known', ...(fix.issue ? { issue: fix.issue } : {}) };
+    said.push (line);
+  }
+  return json ({ said, confirmed });
 }
 
 // ---- "Email me when it's fixed" -------------------------------------------------------

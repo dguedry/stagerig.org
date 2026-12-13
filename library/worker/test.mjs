@@ -546,6 +546,15 @@ else console.log ('  (signing in by email is not set up here: skipped)');
       ok (fixed.brokenBefore >= 1 && fixed.broken >= 1 && fixed.problems.crash >= 1 && !fixed.problems.display,
           '"does not work" from before the fix counts apart; from the fixed version it still counts');
       ok (known?.fix?.status === 'known' && known.fix.note === 'k', 'a known problem is shown for its format');
+      const saidOf = async () => (await call ('GET', '/v1/admin/compat/said', { token: admin.token })).data;
+      let said = await saidOf();
+      const mine = (d) => d.said.filter ((x) => x.name === 'Fix Test Synth');
+      ok (mine (said).some ((x) => x.fix?.state === 'unconfirmed' && x.fix.version === '0.1.300') && mine (said).some ((x) => x.fix?.state === 'again'),
+          'an admin sees which answers predate a fix, and which were given on the fixed version');
+      await call ('POST', '/v1/compat/vote', { body: { id: other, v: '0.1.300', distro: 'arch', format: 'VST3', name: 'Fix Test Synth', verdict: 'works' } });
+      said = await saidOf();
+      ok (!mine (said).some ((x) => x.fix?.state === 'unconfirmed') && said.confirmed >= 1, 'once someone on the fixed version says it works, the older answers leave the list');
+      await call ('POST', '/v1/compat/vote', { body: { id: other, v: '0.1.300', distro: 'arch', format: 'VST3', name: 'Fix Test Synth', verdict: 'broken', problem: 'crash' } });
     }
   }
 

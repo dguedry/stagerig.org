@@ -193,3 +193,6 @@ button.button.star.on { border-color: var(--amber); color: var(--amber); }
 .log-dialog { width: min(1000px, 92vw); max-height: 86vh; background: #06101c; color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
 .log-dialog::backdrop { background: rgba(0, 0, 0, .7); }
 .log-dialog pre { max-height: 62vh; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; background: #020810; padding: 14px; border-radius: 10px; }
+.reports .fixnote { color: #8fd19e; }
+.reports .fixnote.again { color: #ff9b9b; }
+.reports .fixnote.known { color: var(--amber); }

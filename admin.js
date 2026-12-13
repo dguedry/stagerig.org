@@ -11,6 +11,12 @@ const GOOGLE_CLIENT_ID = '675919577227-urf626t9siet2vsrdh72evqjvfcmog0v.apps.goo
 const SESSION_KEY = 'stagerig-library-session';       // the same as library.js
 const PROBLEMS = { 'no-sound': 'no sound', display: 'its window draws wrong', licence: 'licence or sign-in', crash: 'crashes while in use', other: 'something else' };
 
+// What a fix means for an answer (the Worker's adminCompatSaid decides which)
+const FIX_SAYS = {
+  unconfirmed: (f) => `We think this is fixed in ${f.version}. Said before the fix; nobody on ${f.version} or later has confirmed it yet.`,
+  again: (f) => `Said on a version that has the fix (${f.version}): the fix did not hold for this person.`,
+  known: () => 'A known problem, listed with a way around it.',
+};
 let session = null, emailRequest = null, emailSignIn = false, googleDrawn = false;
 let data = { said: [], compat: null, logs: [], reports: [], banned: [], players: null, vstenv: null, sounds: [], recipes: [] };
 
@@ -129,12 +135,13 @@ async function load() {
   if (!isAdmin()) return;
   status('Loading…');
   const get = (path, fallback) => api('GET', path).catch(() => fallback);
+  // (said.said, oldest answers a confirmed fix has cleared are left out by the Worker)
   const [said, compat, logs, reports, banned, players, vstenv, sounds, recipes] = await Promise.all([
     get('/admin/compat/said', { said: [] }), get('/admin/compat', null), get('/admin/compat/logs', { plugins: [] }),
     get('/admin/reports', { reports: [] }), get('/admin/banned', { banned: [] }),
     get('/admin/players', null), get('/admin/players?app=vstenv', null),
     get('/sounds?what=all', { sounds: [] }), get('/recipes', { recipes: [] })]);
-  data = { said: said.said || [], compat, logs: logs.plugins || [], reports: reports.reports || [], banned: banned.banned || [],
+  data = { said: said.said || [], confirmed: said.confirmed || 0, compat, logs: logs.plugins || [], reports: reports.reports || [], banned: banned.banned || [],
            players, vstenv, sounds: sounds.sounds || [], recipes: recipes.recipes || [] };
   status('');
   render();
@@ -159,7 +166,8 @@ function render() {
 
   const tile = (n, label, href) => el('li', { class: n ? 'some' : '' }, el('a', { href }, el('b', { text: String(n) }), el('span', { text: label })));
   $('tiles').replaceChildren(
-    tile(data.said.length, 'said not to work', '#said'),
+    tile(data.said.filter((x) => x.fix?.state !== 'unconfirmed').length, 'said not to work, not fixed', '#said'),
+    tile(data.said.filter((x) => x.fix?.state === 'unconfirmed').length, 'fixed, waiting for someone to confirm', '#said'),
     tile(failing.length, 'fail to start', '#fails'),
     tile(data.logs.reduce((n, l) => n + l.logs, 0), 'crash logs', '#said'),
     tile(data.reports.length, 'flagged in the library', '#reports'));
@@ -168,9 +176,11 @@ function render() {
     el('div', {},
       el('span', { class: 'reason' }, el('b', { text: x.name }), ` (${x.format}${x.vendor ? ', ' + x.vendor : ''}${x.version ? ' ' + x.version : ''}): ${PROBLEMS[x.problem] || x.problem || 'no reason given'}`,
         x.note ? el('span', {}, ' — “', el('span', { text: x.note }), '”') : null),
-      el('span', { class: 'on', text: [formatDate(x.day), x.appVersion && 'VST Environment ' + x.appVersion, x.distro, x.mail && 'asked for the mail when fixed'].filter(Boolean).join(' · ') })),
+      el('span', { class: 'on', text: [formatDate(x.day), x.appVersion && 'VST Environment ' + x.appVersion, x.distro, x.mail && 'asked for the mail when fixed'].filter(Boolean).join(' · ') }),
+      x.fix && el('span', { class: 'on fixnote ' + x.fix.state, text: FIX_SAYS[x.fix.state](x.fix) })),
     x.log && el('button', { class: 'button quiet small', type: 'button', text: 'Read the log', onclick: () => showLog(x.format, x.name) })))
     : [el('li', { class: 'empty', text: 'Nobody has said anything does not work.' })]));
+  $('said-confirmed').textContent = data.confirmed ? `${plural(data.confirmed, 'older answer')} left this list: someone on the fixed version said it works.` : '';
 
   $('fails').replaceChildren(...(failing.length ? failing.map((x) => el('li', {},
     el('div', {},

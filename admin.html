@@ -7,7 +7,7 @@
 <title>Admin: StageRig</title>
 <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css?v=7">
-<link rel="stylesheet" href="library.css?v=10">
+<link rel="stylesheet" href="library.css?v=11">
 </head>
 <body>
 
@@ -67,8 +67,10 @@
     <section class="admin-panel">
       <h3>Said not to work (VST Environment)</h3>
       <p class="admin-note">Each &ldquo;does not work&rdquo; answer from the Works? button, newest first. No names: an answer
-        shows whether the person asked for the mail when it is fixed, and whether a log came with it.</p>
+        shows whether the person asked for the mail when it is fixed, and whether a log came with it.
+        An answer from before a fix says so, and leaves the list once someone on the fixed version says it works.</p>
       <ul class="reports" id="said"></ul>
+      <p class="admin-note" id="said-confirmed"></p>
     </section>
 
     <section class="admin-panel">
@@ -121,6 +123,6 @@
 </main>
 
 <footer class="foot" id="site-footer"></footer>
-<script type="module" src="admin.js?v=1"></script>
+<script type="module" src="admin.js?v=2"></script>
 </body>
 </html>
