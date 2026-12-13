@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Admin: StageRig</title>
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="library.css?v=10">
+</head>
+<body>
+
+<header class="top" id="site-header"></header>
+<script src="site.js?v=2"></script>
+
+<main id="main">
+<section class="product library" id="admin">
+  <div class="intro">
+    <p class="eyebrow">Admin</p>
+    <h2>What needs looking at</h2>
+    <p class="lede" id="lede">For the people who run StageRig and VST Environment. Sign in to see it.</p>
+  </div>
+
+  <div class="lib-bar">
+    <p class="lib-status" id="status" aria-live="polite"></p>
+    <div class="account" id="account">
+      <div id="google-button" hidden></div>
+      <form class="dev-sign-in" id="dev-sign-in" hidden>
+        <label><span class="visually-hidden">Test player</span>
+          <input type="text" id="dev-uid" value="admin-1" size="9" autocomplete="off"></label>
+        <button class="button small" type="submit">Sign in as test player</button>
+      </form>
+      <button class="button small" type="button" id="email-button" hidden>Sign in with email</button>
+      <span class="who" id="who" hidden></span>
+      <button class="button small" type="button" id="refresh" hidden>Refresh</button>
+      <button class="button small" type="button" id="sign-out" hidden>Sign out</button>
+    </div>
+  </div>
+
+  <section class="share-panel" id="email-panel" hidden aria-labelledby="email-title">
+    <div>
+      <h3 id="email-title">Sign in with email</h3>
+      <p>The library mails six digits to your address. They work once, for a few minutes.</p>
+    </div>
+    <form id="email-form" class="share-form" novalidate>
+      <div id="email-step-1">
+        <label><span>Email address</span>
+          <input type="text" id="email-address" inputmode="email" autocomplete="email" maxlength="254" placeholder="you@example.org"></label>
+      </div>
+      <div id="email-step-2" hidden>
+        <p class="plugins-line" id="email-sent"></p>
+        <label><span>The code from the mail</span>
+          <input type="text" id="email-code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="123456"></label>
+      </div>
+      <p class="form-error" id="email-error" role="alert" hidden></p>
+      <p class="form-actions">
+        <button class="button primary" type="submit" id="email-submit">Send me a code</button>
+        <button class="button" type="button" id="email-cancel">Cancel</button>
+      </p>
+    </form>
+  </section>
+
+  <div id="panels" hidden>
+    <ul class="admin-tiles" id="tiles"></ul>
+
+    <section class="admin-panel">
+      <h3>Said not to work (VST Environment)</h3>
+      <p class="admin-note">Each &ldquo;does not work&rdquo; answer from the Works? button, newest first. No names: an answer
+        shows whether the person asked for the mail when it is fixed, and whether a log came with it.</p>
+      <ul class="reports" id="said"></ul>
+    </section>
+
+    <section class="admin-panel">
+      <h3>Fails to start (VST Environment)</h3>
+      <p class="admin-note">Plugins and store apps that did not start on a computer that shares, from the automatic report.</p>
+      <ul class="reports" id="fails"></ul>
+    </section>
+
+    <section class="admin-panel">
+      <h3>Flagged in the library</h3>
+      <p class="admin-note">Sounds, recipes and notes that players reported. Hiding one takes it off the page for
+        everyone but admins; banning stops a player from sharing any more, and hides nothing by itself.</p>
+      <ul class="reports" id="reports"></ul>
+    </section>
+
+    <section class="admin-panel">
+      <h3>How many use it</h3>
+      <p class="admin-note"><b>StageRig:</b> <span id="players">Counting&hellip;</span></p>
+      <p class="admin-note"><b>VST Environment:</b> <span id="vstenv-installs">Counting&hellip;</span></p>
+      <p class="admin-note"><b>Sharing what works:</b> <span id="sharing">Counting&hellip;</span></p>
+    </section>
+
+    <section class="admin-panel">
+      <h3>Every plugin and app shared</h3>
+      <label class="search"><span class="visually-hidden">Search</span>
+        <input id="search" type="search" placeholder="Search by plugin, app or maker" autocomplete="off"></label>
+      <p class="admin-note" id="all-status"></p>
+      <div class="admin-table"><table id="all"></table></div>
+    </section>
+
+    <section class="admin-panel">
+      <h3>Banned players</h3>
+      <ul class="banned" id="banned"></ul>
+      <form class="ban-form" id="ban-form">
+        <label><span class="visually-hidden">The uid of the player to ban</span>
+          <input type="text" id="ban-uid" placeholder="A player's uid" autocomplete="off"></label>
+        <button class="button quiet small danger" type="submit">Ban this player</button>
+        <span class="admin-note">For a uid you know from elsewhere. A report has <b>Ban reporter</b>;
+          a sound's card on the Sounds page has <b>Ban sharer</b>.</span>
+      </form>
+    </section>
+  </div>
+
+  <dialog id="log-dialog" class="log-dialog">
+    <h3 id="log-title"></h3>
+    <pre id="log-text"></pre>
+    <p class="form-actions"><button class="button" type="button" id="log-close">Close</button></p>
+  </dialog>
+</section>
+</main>
+
+<footer class="foot" id="site-footer"></footer>
+<script type="module" src="admin.js?v=1"></script>
+</body>
+</html>

@@ -1085,6 +1085,20 @@ async function adminCompatLogs (request, env) {
   return json ({ plugins: rows });
 }
 
+// What people said does not work, one line per answer, newest first: the admin
+// page's inbox. No computer's id and no address leaves here: only whether the
+// person asked for the mail and whether a log came with the answer.
+async function adminCompatSaid (request, env) {
+  await needAdmin (request, env);
+  const since = new Date (Date.now() - VOTE_DAYS * 86400000).toISOString().slice (0, 10);
+  const rows = (await env.DB.prepare (
+    `SELECT v.format, v.name, v.vendor, v.version, v.problem, v.note, v.appVersion, v.distro, v.day,
+            EXISTS (SELECT 1 FROM compat_notify n WHERE n.install = v.install AND n.format = v.format AND lower(n.name) = lower(v.name)) AS mail,
+            EXISTS (SELECT 1 FROM compat_logs l WHERE l.install = v.install AND l.format = v.format AND lower(l.name) = lower(v.name)) AS log
+     FROM compat_votes v WHERE v.verdict = 'broken' AND v.day >= ? ORDER BY v.day DESC, v.name LIMIT 300`).bind (since).all()).results || [];
+  return json ({ said: rows.map ((x) => ({ ...x, format: x.format === 'APP' ? 'App' : x.format, mail: !!x.mail, log: !!x.log })) });
+}
+
 // ---- "Email me when it's fixed" -------------------------------------------------------
 
 // A person who says a plugin or app does not work may leave an address. When
@@ -1284,6 +1298,7 @@ const routes = [
   ['POST',   /^\/v1\/dev\/notify-fixed$/,           (q, e) => devNotifyFixed (q, e)],
   ['GET',    /^\/v1\/admin\/compat$/,                (q, e) => adminCompat (q, e)],
   ['GET',    /^\/v1\/admin\/compat\/logs$/,          (q, e) => adminCompatLogs (q, e)],
+  ['GET',    /^\/v1\/admin\/compat\/said$/,          (q, e) => adminCompatSaid (q, e)],
   ['GET',    /^\/v1\/admin\/players$/,               (q, e) => adminPlayers (q, e)],
   ['GET',    /^\/v1\/admin\/reports$/,               (q, e) => adminReports (q, e)],
   ['DELETE', /^\/v1\/admin\/reports\/([A-Za-z0-9]+)$/, (q, e, m) => adminDismiss (q, e, m[1])],

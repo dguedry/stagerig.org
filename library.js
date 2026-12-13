@@ -36,10 +36,6 @@ const MAX_FILE = 1024 * 1024;       // a sound is a few KB; a megabyte is a plug
 let sounds = [];            // every sound this viewer may see, newest first
 let session = null;         // { token, uid, name, admin, banned } or null
 let banned = [];            // [{ uid, reason, createdAt }], admins only
-let players = null;         // { today, week, month, ever, versions, distros, days }, admins only
-let vstenvInstalls = null;  // the same, for VST Environment
-let compatReport = null;    // { computers, plugins: [{ name, format, vendor, version, installs, loads, fails }] }, admins only
-let reports = [];           // [{ id, soundId, soundName, uid, reason, createdAt }], admins only
 let kindFilter = 'All';
 let searchText = '';
 let editing = null;         // the sound the share form is changing, or null when sharing a new one
@@ -168,20 +164,13 @@ async function loadSounds(message = '') {
   if (message && here() && !$('status').classList.contains('error')) status(message);
 }
 
+// The reports, the counts and the rest of the admin's work are on admin.html.
+// Here an admin only needs the banned list, for the cards' Ban sharer buttons.
 async function loadAdminData() {
   if (!isAdmin()) return;
-  try {
-    const [r, b] = await Promise.all([api('GET', '/admin/reports'), api('GET', '/admin/banned')]);
-    reports = r.reports || [];
-    banned = b.banned || [];
-    players = await api('GET', '/admin/players').catch(() => null);
-    vstenvInstalls = await api('GET', '/admin/players?app=vstenv').catch(() => null);
-    compatReport = await api('GET', '/admin/compat').catch(() => null);
-  } catch (e) {
-    status(e.message, true);
-  }
-  renderAdmin();
-  render();           // the cards' Ban sharer / Unban sharer follow the banned list
+  try { banned = (await api('GET', '/admin/banned')).banned || []; }
+  catch (e) { status(e.message, true); }
+  render();
 }
 
 // ---- Rendering ------------------------------------------------------------------------------
@@ -385,83 +374,8 @@ function renderAccount() {
   $('sign-out').hidden = !signedIn;
   if (signedIn) {
     $('who').replaceChildren('Signed in as ', el('b', { text: session.name || 'a player' }),
-      isAdmin() ? ' (admin)' : '', amBanned() ? '. Sharing is turned off for your account.' : '');
+      isAdmin() ? el('span', {}, ' (', el('a', { href: 'admin.html', text: 'admin page' }), ')') : '', amBanned() ? '. Sharing is turned off for your account.' : '');
   }
-  $('admin-panel').hidden = !isAdmin();
-}
-
-function renderAdmin() {
-  if (!isAdmin()) return;
-  // How many computers run StageRig with its update check on (on unless turned off under Options), and VST Environment.
-  const top = (list) => (list || []).slice(0, 5).map((x) => `${x.name} ${x.n}`).join(', ');
-  const counted = (c) => `${c.today} today, ${c.week} this week, ${c.month} in 30 days, ${c.ever} ever. `
-      + (c.versions?.length ? `Versions: ${top(c.versions)}. ` : '')
-      + (c.distros?.length ? `Distributions: ${top(c.distros)}. ` : '');
-  $('players').textContent = !players ? 'The count is not available.'
-    : counted(players) + 'Only computers with the update check turned on are counted.';
-  $('vstenv-installs').textContent = !vstenvInstalls ? 'The count is not available.'
-    : counted(vstenvInstalls) + 'Only computers that have not turned the count off under Health are counted.';
-  // Which plugins load, from the computers that share it; the failing ones first, as they are what needs work.
-  const plugins = (compatReport?.plugins || []).slice().sort((a, b) => ((b.fails + b.broken) - (a.fails + a.broken)) || (b.computers - a.computers));
-  $('compat-report').textContent = !compatReport ? 'The report is not available.'
-    : `${plural(compatReport.computers, 'computer')} shared, ${plugins.length} plugins and apps. `
-      + (plugins.length ? plugins.slice(0, 40).map((x) => `${x.name} (${x.format}${x.vendor ? ', ' + x.vendor : ''}): `
-          + [x.installs ? `${x.loads} of ${x.installs} ${x.format === 'App' ? 'open' : 'load'}` : '',
-             x.works || x.broken ? `${x.works} say it works, ${x.broken} not` + (Object.keys(x.problems || {}).length ? ` (${Object.entries(x.problems).map(([k, n]) => k + ' ' + n).join(', ')})` : '') : '',
-             x.notes?.length ? `"${x.notes.join('" "')}"` : ''].filter(Boolean).join(', ')).join('; ') + '.' : '');
-  const byId = new Map(sounds.map((s) => [s.id, s]));
-  const bannedUids = new Set(banned.map((b) => b.uid));
-
-  $('reports').replaceChildren(...(reports.length ? reports.map((r) => {
-    const s = byId.get(r.soundId);
-    const reporterBanned = bannedUids.has(r.uid);
-    if (r.recipeId) {
-      const rec = recipes.find((x) => x.id === r.recipeId);
-      return el('li', {},
-        el('div', {},
-          el('span', { class: 'reason', text: r.reason }),
-          el('span', { class: 'on' }, 'On the recipe for ', el('b', { text: rec ? rec.name : `${r.recipeName || 'a recipe'} (gone)` }),
-            ` · ${formatDate(r.createdAt)} · reported by `, el('code', { text: r.uid }))),
-        rec && el('button', { class: 'button quiet small', type: 'button', text: rec.hidden ? 'Unhide' : 'Hide', onclick: () => hideRecipe(rec, !rec.hidden) }),
-        el('button', { class: 'button quiet small', type: 'button', text: 'Dismiss', onclick: () => dismiss(r) }),
-        el('button', { class: 'button quiet small danger', type: 'button', text: reporterBanned ? 'Unban reporter' : 'Ban reporter',
-                       onclick: () => (reporterBanned ? unban(r.uid) : ban(r.uid, 'the player who sent this report')) }));
-    }
-    if (r.noteId) {
-      const writerBanned = bannedUids.has(r.noteUid);
-      return el('li', {},
-        el('div', {},
-          el('span', { class: 'reason', text: r.reason }),
-          el('span', { class: 'on' }, 'On a note by ', el('b', { text: r.noteName || 'a player' }), ' under ', el('b', { text: s ? s.name : `${r.soundName || 'a sound'} (gone)` }),
-            ': “', el('span', { text: r.noteText }), `” · ${formatDate(r.createdAt)} · reported by `, el('code', { text: r.uid }))),
-        el('button', { class: 'button quiet small danger', type: 'button', text: 'Remove the note', onclick: async () => {
-          try { await api('DELETE', `/notes/${encodeURIComponent(r.noteId)}`); notesOf.delete(r.soundId); await loadAdminData(); if (s && openNotes.has(s.id)) fetchNotes(s); }
-          catch (e) { status(e.message, true); } } }),
-        el('button', { class: 'button quiet small', type: 'button', text: 'Dismiss', onclick: () => dismiss(r) }),
-        r.noteUid && el('button', { class: 'button quiet small danger', type: 'button', text: writerBanned ? 'Unban writer' : 'Ban writer',
-                                    onclick: () => (writerBanned ? unban(r.noteUid) : ban(r.noteUid, r.noteName || 'the player who wrote this note')) }));
-    }
-    return el('li', {},
-      el('div', {},
-        el('span', { class: 'reason', text: r.reason }),
-        el('span', { class: 'on' }, 'On ', el('b', { text: s ? s.name : `${r.soundName || 'a sound'} (gone)` }),
-          ` · ${formatDate(r.createdAt)} · reported by `, el('code', { text: r.uid }))),
-      s && el('button', { class: 'button quiet small', type: 'button', text: s.hidden ? 'Unhide' : 'Hide', onclick: () => setHidden(s, !s.hidden) }),
-      el('button', { class: 'button quiet small', type: 'button', text: 'Dismiss', onclick: () => dismiss(r) }),
-      el('button', {
-        class: 'button quiet small danger', type: 'button',
-        text: reporterBanned ? 'Unban reporter' : 'Ban reporter',
-        title: 'The report carries the reporter’s uid. To ban a sound’s sharer, use Ban sharer on its card.',
-        onclick: () => (reporterBanned ? unban(r.uid) : ban(r.uid, 'the player who sent this report')),
-      }));
-  }) : [el('li', { class: 'empty', text: 'No reports.' })]));
-
-  $('banned').replaceChildren(...(banned.length ? banned.map((b) =>
-    el('li', {},
-      el('div', {}, el('span', { text: b.reason || 'No reason written down' }),
-        el('span', { class: 'uid' }, el('code', { text: b.uid }), ` · since ${formatDate(b.createdAt)}`)),
-      el('button', { class: 'button quiet small', type: 'button', text: 'Unban', onclick: () => unban(b.uid) })))
-    : [el('li', { class: 'empty', text: 'Nobody is banned.' })]));
 }
 
 // ---- Downloading -------------------------------------------------------------------------------
@@ -543,7 +457,6 @@ async function remove(s) {
     await api('DELETE', `/sounds/${encodeURIComponent(s.id)}`);
     sounds = sounds.filter((x) => x.id !== s.id);
     render();
-    renderAdmin();
     status(`"${s.name}" is gone.`);
   } catch (e) {
     status(e.message, true);
@@ -555,7 +468,6 @@ async function setHidden(s, hidden) {
     await api('PATCH', `/sounds/${encodeURIComponent(s.id)}`, { hidden });
     s.hidden = hidden;
     render();
-    renderAdmin();
     status(hidden ? `"${s.name}" is hidden: only admins see it now.` : `"${s.name}" is back on the page.`);
   } catch (e) {
     status(e.message, true);
@@ -579,16 +491,6 @@ async function unban(uid) {
     await api('DELETE', `/admin/banned/${encodeURIComponent(uid)}`);
     await loadAdminData();
     status(`${uid} may share again.`);
-  } catch (e) {
-    status(e.message, true);
-  }
-}
-
-async function dismiss(r) {
-  try {
-    await api('DELETE', `/admin/reports/${encodeURIComponent(r.id)}`);
-    reports = reports.filter((x) => x.id !== r.id);
-    renderAdmin();
   } catch (e) {
     status(e.message, true);
   }
@@ -843,7 +745,6 @@ async function loadRecipes(message = '') {
     if (view === 'recipes') status(e.message, true);
   }
   renderRecipes();
-  renderAdmin();
   if (message && view === 'recipes' && !$('status').classList.contains('error')) status(message);
 }
 
@@ -973,7 +874,6 @@ async function removeRecipe(r) {
     await api('DELETE', `/recipes/${encodeURIComponent(r.id)}`);
     recipes = recipes.filter((x) => x.id !== r.id);
     renderRecipes();
-    renderAdmin();
     status(`The recipe for "${r.name}" is gone.`);
   } catch (e) {
     status(e.message, true);
@@ -985,7 +885,6 @@ async function hideRecipe(r, hidden) {
     await api('PATCH', `/recipes/${encodeURIComponent(r.id)}`, { hidden });
     r.hidden = hidden;
     renderRecipes();
-    renderAdmin();
     status(hidden ? `The recipe for "${r.name}" is hidden: only admins see it, and the app no longer gets it.` : `The recipe for "${r.name}" is back.`);
   } catch (e) {
     status(e.message, true);
@@ -1125,7 +1024,6 @@ async function submitEmail(ev) {
 
 function signOut() {
   setSession(null);
-  reports = [];
   banned = [];
   closeShare();
   if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
@@ -1191,13 +1089,6 @@ $('email-form').addEventListener('submit', submitEmail);
 $('email-cancel').addEventListener('click', closeEmail);
 $('email-again').addEventListener('click', openEmail);
 window.addEventListener('hashchange', readHash);
-$('ban-form').addEventListener('submit', (ev) => {
-  ev.preventDefault();
-  const uid = $('ban-uid').value.trim();
-  if (!uid) return;
-  ban(uid, `the player with the uid ${uid}`).then(() => { $('ban-uid').value = ''; });
-});
-
 renderKinds();
 renderRecipeKinds();
 fillKinds('Other');

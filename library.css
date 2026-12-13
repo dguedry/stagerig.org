@@ -177,3 +177,19 @@ button.button.star.on { border-color: var(--amber); color: var(--amber); }
 .wip b { color: var(--text); }
 .more { text-align: center; margin: 28px 0 0; }
 #views { margin: 0 0 18px; }
+/* The admin page */
+.admin-tiles { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 26px 0 8px; padding: 0; }
+.admin-tiles a { display: block; padding: 18px 20px; border: 1px solid var(--line); border-radius: 14px; text-decoration: none; color: var(--soft); background: #020810; }
+.admin-tiles b { display: block; font: 700 34px var(--display); color: var(--soft); }
+.admin-tiles .some a { border-color: var(--amber); }
+.admin-tiles .some b { color: var(--amber); }
+#panels .admin-panel { margin-top: 26px; }
+#panels .search { display: block; max-width: 520px; margin-bottom: 10px; }
+.admin-table { overflow-x: auto; }
+.admin-table table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.admin-table th, .admin-table td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.admin-table th { color: #7f93a8; font-weight: 600; white-space: nowrap; }
+.admin-table tr.bad td:first-child { color: var(--amber); }
+.log-dialog { width: min(1000px, 92vw); max-height: 86vh; background: #06101c; color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+.log-dialog::backdrop { background: rgba(0, 0, 0, .7); }
+.log-dialog pre { max-height: 62vh; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; background: #020810; padding: 14px; border-radius: 10px; }

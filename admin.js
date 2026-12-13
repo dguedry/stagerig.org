@@ -1,0 +1,304 @@
+// The admin page: what people reported, how many use the apps, and the
+// library's moderation. It talks to the library's Worker (library/SCHEMA.md)
+// and shares the Sounds page's session, so signing in on either is enough.
+// Every list here is refused by the Worker to anyone who is not an admin;
+// this page only shows what it is given.
+
+const DEV = new URLSearchParams(location.search).has('dev')
+  || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+const API = DEV ? 'http://127.0.0.1:8787/v1' : 'https://library.stagerig.org/v1';
+const GOOGLE_CLIENT_ID = '675919577227-urf626t9siet2vsrdh72evqjvfcmog0v.apps.googleusercontent.com';
+const SESSION_KEY = 'stagerig-library-session';       // the same as library.js
+const PROBLEMS = { 'no-sound': 'no sound', display: 'its window draws wrong', licence: 'licence or sign-in', crash: 'crashes while in use', other: 'something else' };
+
+let session = null, emailRequest = null, emailSignIn = false, googleDrawn = false;
+let data = { said: [], compat: null, logs: [], reports: [], banned: [], players: null, vstenv: null, sounds: [], recipes: [] };
+
+const $ = (id) => document.getElementById(id);
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children) if (c !== null && c !== undefined && c !== false) node.append(c);
+  return node;
+}
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const formatDate = (iso) => {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+};
+function status(text, isError = false) { $('status').textContent = text; $('status').classList.toggle('error', isError); }
+const isAdmin = () => !!(session && session.admin);
+
+async function api(method, path, body) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (session) headers['Authorization'] = `Bearer ${session.token}`;
+  let r;
+  try { r = await fetch(API + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }); }
+  catch (_) { throw new Error('Could not reach the library. Check your connection and try again.'); }
+  let d = null;
+  try { d = await r.json(); } catch (_) { /* no body */ }
+  if (!r.ok) {
+    if (r.status === 401 && session) setSession(null);
+    throw new Error((d && d.error) || `The library answered ${r.status} and said nothing more.`);
+  }
+  return d;
+}
+
+function setSession(s) {
+  session = s;
+  try { if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s)); else localStorage.removeItem(SESSION_KEY); } catch (_) { /* this visit only */ }
+  renderAccount();
+}
+
+// ---- Signing in ---------------------------------------------------------------------------
+
+function renderAccount() {
+  const signedIn = !!session;
+  $('google-button').hidden = signedIn || !googleDrawn;
+  $('dev-sign-in').hidden = signedIn || !DEV;
+  $('email-button').hidden = signedIn || !emailSignIn;
+  if (signedIn) $('email-panel').hidden = true;
+  $('who').hidden = !signedIn;
+  $('sign-out').hidden = !signedIn;
+  $('refresh').hidden = !isAdmin();
+  $('panels').hidden = !isAdmin();
+  if (signedIn) $('who').replaceChildren('Signed in as ', el('b', { text: session.name || 'a player' }));
+  $('lede').textContent = !signedIn ? 'For the people who run StageRig and VST Environment. Sign in to see it.'
+    : isAdmin() ? 'What people reported, how many use the apps, and the library’s moderation.'
+      : 'This account is not an admin, so there is nothing to show here.';
+}
+
+async function signInBy(proof, fail = (text) => status(text, true)) {
+  try {
+    const s = await api('POST', '/session', proof);
+    setSession({ token: s.token, uid: s.uid, name: s.name, admin: !!s.admin, banned: !!s.banned });
+    status('');
+    await load();
+    return true;
+  } catch (e) { fail(e.message); return false; }
+}
+
+function emailError(text) { $('email-error').textContent = text || ''; $('email-error').hidden = !text; }
+function emailStep(two) {
+  $('email-step-1').hidden = two; $('email-step-2').hidden = !two;
+  $('email-submit').textContent = two ? 'Sign in' : 'Send me a code';
+}
+async function submitEmail(ev) {
+  ev.preventDefault();
+  emailError('');
+  try {
+    if (!emailRequest) {
+      const email = $('email-address').value.trim();
+      if (!email) return emailError('Type your email address.');
+      const r = await api('POST', '/session/email', { email, name: '' });
+      emailRequest = r.request;
+      $('email-sent').replaceChildren('A code is on its way to ', el('b', { text: email }), '. Look in the spam folder if it does not come.');
+      emailStep(true);
+      $('email-code').value = r.devCode || '';
+      $('email-code').focus();
+    } else {
+      const code = $('email-code').value.replace(/\s+/g, '');
+      if (!code) return emailError('Type the six digits from the mail.');
+      await signInBy({ emailRequest, emailCode: code }, emailError);
+    }
+  } catch (e) { emailError(e.message || 'Something went wrong.'); }
+}
+
+function setUpGoogle() {
+  if (DEV) return;
+  const script = el('script', { src: 'https://accounts.google.com/gsi/client', async: true, defer: true });
+  script.addEventListener('load', () => {
+    google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: (response) => signInBy({ googleIdToken: response.credential }), ux_mode: 'popup' });
+    google.accounts.id.renderButton($('google-button'), { theme: 'filled_black', size: 'large', shape: 'pill', text: 'signin_with', width: 200 });
+    googleDrawn = true;
+    renderAccount();
+  });
+  document.head.append(script);
+}
+
+// ---- Loading --------------------------------------------------------------------------------
+
+async function load() {
+  if (!isAdmin()) return;
+  status('Loading…');
+  const get = (path, fallback) => api('GET', path).catch(() => fallback);
+  const [said, compat, logs, reports, banned, players, vstenv, sounds, recipes] = await Promise.all([
+    get('/admin/compat/said', { said: [] }), get('/admin/compat', null), get('/admin/compat/logs', { plugins: [] }),
+    get('/admin/reports', { reports: [] }), get('/admin/banned', { banned: [] }),
+    get('/admin/players', null), get('/admin/players?app=vstenv', null),
+    get('/sounds?what=all', { sounds: [] }), get('/recipes', { recipes: [] })]);
+  data = { said: said.said || [], compat, logs: logs.plugins || [], reports: reports.reports || [], banned: banned.banned || [],
+           players, vstenv, sounds: sounds.sounds || [], recipes: recipes.recipes || [] };
+  status('');
+  render();
+}
+
+// ---- Rendering ------------------------------------------------------------------------------
+
+const hasLog = (format, name) => data.logs.some((l) => l.format.toUpperCase() === format.toUpperCase() && l.name.toLowerCase() === name.toLowerCase());
+
+async function showLog(format, name) {
+  try {
+    const r = await api('GET', `/admin/compat/logs?format=${encodeURIComponent(format)}&name=${encodeURIComponent(name)}`);
+    $('log-title').textContent = `${name} (${format}): ${plural((r.logs || []).length, 'log')}`;
+    $('log-text').textContent = (r.logs || []).map((l) => `==== ${l.at} · VST Environment ${l.appVersion} · ${l.distro}\n${l.log}`).join('\n\n') || 'No log is kept for it any more.';
+    $('log-dialog').showModal();
+  } catch (e) { status(e.message, true); }
+}
+
+function render() {
+  const plugins = data.compat?.plugins || [];
+  const failing = plugins.filter((x) => x.fails > 0).sort((a, b) => b.fails - a.fails || a.name.localeCompare(b.name));
+
+  const tile = (n, label, href) => el('li', { class: n ? 'some' : '' }, el('a', { href }, el('b', { text: String(n) }), el('span', { text: label })));
+  $('tiles').replaceChildren(
+    tile(data.said.length, 'said not to work', '#said'),
+    tile(failing.length, 'fail to start', '#fails'),
+    tile(data.logs.reduce((n, l) => n + l.logs, 0), 'crash logs', '#said'),
+    tile(data.reports.length, 'flagged in the library', '#reports'));
+
+  $('said').replaceChildren(...(data.said.length ? data.said.map((x) => el('li', {},
+    el('div', {},
+      el('span', { class: 'reason' }, el('b', { text: x.name }), ` (${x.format}${x.vendor ? ', ' + x.vendor : ''}${x.version ? ' ' + x.version : ''}): ${PROBLEMS[x.problem] || x.problem || 'no reason given'}`,
+        x.note ? el('span', {}, ' — “', el('span', { text: x.note }), '”') : null),
+      el('span', { class: 'on', text: [formatDate(x.day), x.appVersion && 'VST Environment ' + x.appVersion, x.distro, x.mail && 'asked for the mail when fixed'].filter(Boolean).join(' · ') })),
+    x.log && el('button', { class: 'button quiet small', type: 'button', text: 'Read the log', onclick: () => showLog(x.format, x.name) })))
+    : [el('li', { class: 'empty', text: 'Nobody has said anything does not work.' })]));
+
+  $('fails').replaceChildren(...(failing.length ? failing.map((x) => el('li', {},
+    el('div', {},
+      el('span', { class: 'reason' }, el('b', { text: x.name }), ` (${x.format}${x.vendor ? ', ' + x.vendor : ''}${x.version ? ' ' + x.version : ''})`),
+      el('span', { class: 'on', text: `${x.fails} of ${plural(x.installs, 'computer')} could not ${x.format === 'App' ? 'open' : 'start'} it`
+        + (x.works || x.broken ? ` · ${x.works} say it works, ${x.broken} not` : '') + (x.fix ? ` · ${x.fix.status === 'fixed' ? 'fixed in ' + x.fix.version : 'known problem'}` : '') })),
+    hasLog(x.format, x.name) && el('button', { class: 'button quiet small', type: 'button', text: 'Read the log', onclick: () => showLog(x.format, x.name) })))
+    : [el('li', { class: 'empty', text: 'Nothing failed to start.' })]));
+
+  const top = (list) => (list || []).slice(0, 6).map((x) => `${x.name} ${x.n}`).join(', ');
+  const counted = (c) => !c ? 'The count is not available.'
+    : `${c.today} today, ${c.week} this week, ${c.month} in 30 days, ${c.ever} ever. `
+      + (c.versions?.length ? `Versions: ${top(c.versions)}. ` : '') + (c.distros?.length ? `Distributions: ${top(c.distros)}.` : '');
+  $('players').textContent = counted(data.players);
+  $('vstenv-installs').textContent = counted(data.vstenv);
+  $('sharing').textContent = !data.compat ? 'The report is not available.'
+    : `${plural(data.compat.computers, 'computer')} shared or answered, ${plural(plugins.length, 'plugin')} and apps.`;
+
+  renderAll();
+  renderReports();
+
+  $('banned').replaceChildren(...(data.banned.length ? data.banned.map((b) => el('li', {},
+    el('div', {}, el('span', { text: b.reason || 'No reason written down' }),
+      el('span', { class: 'uid' }, el('code', { text: b.uid }), ` · since ${formatDate(b.createdAt)}`)),
+    el('button', { class: 'button quiet small', type: 'button', text: 'Unban', onclick: () => unban(b.uid) })))
+    : [el('li', { class: 'empty', text: 'Nobody is banned.' })]));
+}
+
+function renderAll() {
+  const q = $('search').value.trim().toLowerCase();
+  const rows = (data.compat?.plugins || []).filter((x) => !q || `${x.name} ${x.vendor} ${x.format}`.toLowerCase().includes(q))
+    .sort((a, b) => (b.fails + b.broken) - (a.fails + a.broken) || b.computers - a.computers || a.name.localeCompare(b.name));
+  $('all-status').textContent = `${rows.length} shown` + (rows.length > 200 ? ', the first 200 listed. Search to narrow it.' : '.');
+  $('all').replaceChildren(
+    el('thead', {}, el('tr', {}, ...['Plugin or app', 'Format', 'Maker', 'Version', 'Computers', 'Starts', 'Works', 'Does not', 'What they say'].map((h) => el('th', { text: h })))),
+    el('tbody', {}, ...rows.slice(0, 200).map((x) => el('tr', { class: x.fails + x.broken ? 'bad' : '' },
+      el('td', { text: x.name }), el('td', { text: x.format }), el('td', { text: x.vendor || '' }), el('td', { text: x.version || '' }),
+      el('td', { text: String(x.computers) }), el('td', { text: x.installs ? `${x.loads} of ${x.installs}` : '' }),
+      el('td', { text: x.works ? String(x.works) : '' }), el('td', { text: x.broken ? String(x.broken) : '' }),
+      el('td', { text: [Object.entries(x.problems || {}).map(([k, n]) => `${PROBLEMS[k] || k} ${n}`).join(', '), (x.notes || []).map((n) => `“${n}”`).join(' ')].filter(Boolean).join(' · ') })))));
+}
+
+function renderReports() {
+  const byId = new Map(data.sounds.map((s) => [s.id, s]));
+  const bannedUids = new Set(data.banned.map((b) => b.uid));
+  const button = (text, onclick, danger = false) => el('button', { class: 'button quiet small' + (danger ? ' danger' : ''), type: 'button', text, onclick });
+  const banReporter = (r) => button(bannedUids.has(r.uid) ? 'Unban reporter' : 'Ban reporter',
+    () => (bannedUids.has(r.uid) ? unban(r.uid) : ban(r.uid, 'the player who sent this report')), true);
+  const dismiss = (r) => button('Dismiss', () => act(() => api('DELETE', `/admin/reports/${encodeURIComponent(r.id)}`)));
+  const tail = (r) => ` · ${formatDate(r.createdAt)} · reported by `;
+
+  $('reports').replaceChildren(...(data.reports.length ? data.reports.map((r) => {
+    const s = byId.get(r.soundId);
+    if (r.recipeId) {
+      const rec = data.recipes.find((x) => x.id === r.recipeId);
+      return el('li', {},
+        el('div', {}, el('span', { class: 'reason', text: r.reason }),
+          el('span', { class: 'on' }, 'On the recipe for ', el('b', { text: rec ? rec.name : `${r.recipeName || 'a recipe'} (gone)` }), tail(r), el('code', { text: r.uid }))),
+        rec && button(rec.hidden ? 'Unhide' : 'Hide', () => act(() => api('PATCH', `/recipes/${encodeURIComponent(rec.id)}`, { hidden: !rec.hidden }))),
+        dismiss(r), banReporter(r));
+    }
+    if (r.noteId) {
+      const writerBanned = bannedUids.has(r.noteUid);
+      return el('li', {},
+        el('div', {}, el('span', { class: 'reason', text: r.reason }),
+          el('span', { class: 'on' }, 'On a note by ', el('b', { text: r.noteName || 'a player' }), ' under ', el('b', { text: s ? s.name : `${r.soundName || 'a sound'} (gone)` }),
+            ': “', el('span', { text: r.noteText }), '”', tail(r), el('code', { text: r.uid }))),
+        button('Remove the note', () => act(() => api('DELETE', `/notes/${encodeURIComponent(r.noteId)}`)), true),
+        dismiss(r),
+        r.noteUid && button(writerBanned ? 'Unban writer' : 'Ban writer', () => (writerBanned ? unban(r.noteUid) : ban(r.noteUid, r.noteName || 'the player who wrote this note')), true));
+    }
+    return el('li', {},
+      el('div', {}, el('span', { class: 'reason', text: r.reason }),
+        el('span', { class: 'on' }, 'On ', el('b', { text: s ? s.name : `${r.soundName || 'a sound'} (gone)` }), tail(r), el('code', { text: r.uid }))),
+      s && button(s.hidden ? 'Unhide' : 'Hide', () => act(() => api('PATCH', `/sounds/${encodeURIComponent(s.id)}`, { hidden: !s.hidden }))),
+      dismiss(r), banReporter(r));
+  }) : [el('li', { class: 'empty', text: 'Nothing is flagged.' })]));
+}
+
+// ---- Acting ---------------------------------------------------------------------------------
+
+// One change, then everything is fetched again so the page shows what the library now holds.
+async function act(change, said = '') {
+  try { await change(); await load(); if (said) status(said); }
+  catch (e) { status(e.message, true); }
+}
+function ban(uid, who) {
+  const reason = window.prompt(`Ban ${who} from sharing? Write why, for the record.`);
+  if (reason === null) return;
+  return act(() => api('PUT', `/admin/banned/${encodeURIComponent(uid)}`, { reason: reason.trim().slice(0, 300) }),
+    `${uid} can no longer share or write notes. Their notes are hidden; their sounds stay until you hide or remove them.`);
+}
+const unban = (uid) => act(() => api('DELETE', `/admin/banned/${encodeURIComponent(uid)}`), `${uid} may share again.`);
+
+// ---- Wiring ---------------------------------------------------------------------------------
+
+$('sign-out').addEventListener('click', () => { setSession(null); status(''); });
+$('refresh').addEventListener('click', load);
+$('search').addEventListener('input', renderAll);
+$('log-close').addEventListener('click', () => $('log-dialog').close());
+$('dev-sign-in').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const sub = $('dev-uid').value.trim() || 'admin-1';
+  signInBy({ googleIdToken: JSON.stringify({ sub, name: sub === 'admin-1' ? 'Keeper' : sub }) });
+});
+$('email-button').addEventListener('click', () => { emailRequest = null; emailError(''); emailStep(false); $('email-panel').hidden = false; $('email-address').focus(); });
+$('email-cancel').addEventListener('click', () => { emailRequest = null; $('email-panel').hidden = true; });
+$('email-form').addEventListener('submit', submitEmail);
+$('ban-form').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const uid = $('ban-uid').value.trim();
+  if (uid) Promise.resolve(ban(uid, `the player with the uid ${uid}`)).then(() => { $('ban-uid').value = ''; });
+});
+
+setUpGoogle();
+api('GET', '/signin').then((r) => { emailSignIn = !!r.email; renderAccount(); }).catch(() => {});
+try {
+  const s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+  session = s && typeof s.token === 'string' && s.uid ? s : null;
+} catch (_) { session = null; }
+renderAccount();
+// Development only: admin.html?dev&as=admin-1 signs the test player in, for a screenshot.
+const as = DEV && new URLSearchParams(location.search).get('as');
+if (as) await signInBy({ googleIdToken: JSON.stringify({ sub: as, name: 'Keeper' }) });
+else if (session) {
+  try {
+    const me = await api('GET', '/me');
+    setSession({ ...session, name: me.name, admin: !!me.admin, banned: !!me.banned });
+  } catch (_) { /* a session that ran out was dropped by api() */ }
+  await load();
+}

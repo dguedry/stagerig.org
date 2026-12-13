@@ -17,7 +17,7 @@
 <link rel="apple-touch-icon" href="assets/img/icon-256.png">
 <link rel="preload" href="assets/fonts/montserrat.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css?v=7">
-<link rel="stylesheet" href="library.css?v=9">
+<link rel="stylesheet" href="library.css?v=10">
 </head>
 <body>
 
@@ -190,29 +190,6 @@
     </form>
   </section>
 
-  <section class="admin-panel" id="admin-panel" hidden aria-labelledby="admin-title">
-    <p class="eyebrow">Admin</p>
-    <h3>Players</h3>
-    <p class="admin-note" id="players">Counting&hellip;</p>
-    <h3>VST Environment installs</h3>
-    <p class="admin-note" id="vstenv-installs">Counting&hellip;</p>
-    <h3>Which plugins load (VST Environment)</h3>
-    <p class="admin-note" id="compat-report">Counting&hellip;</p>
-    <h3 id="admin-title">Reports</h3>
-    <p class="admin-note">What players flagged, sounds and recipes. Hiding one takes it off the
-      page for everyone but admins; banning stops a player from sharing any
-      more, and hides nothing by itself.</p>
-    <ul class="reports" id="reports"></ul>
-    <h3>Banned players</h3>
-    <ul class="banned" id="banned"></ul>
-    <form class="ban-form" id="ban-form">
-      <label><span class="visually-hidden">The uid of the player to ban</span>
-        <input type="text" id="ban-uid" placeholder="A player's uid" autocomplete="off"></label>
-      <button class="button quiet small danger" type="submit">Ban this player</button>
-      <span class="admin-note">For a uid you know from elsewhere. A sound's card has <b>Ban sharer</b>;
-        a report has <b>Ban reporter</b>.</span>
-    </form>
-  </section>
 </section>
 
 </main>
@@ -221,6 +198,6 @@
   <noscript><p>Free software under the GPL-3.0. <a href="works.html">Which Windows plugins work</a> · <a href="library.html">Sounds players share</a></p></noscript>
 </footer>
 
-<script type="module" src="library.js?v=11"></script>
+<script type="module" src="library.js?v=12"></script>
 </body>
 </html>
