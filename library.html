@@ -16,25 +16,18 @@
 <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/img/icon-256.png">
 <link rel="preload" href="assets/fonts/montserrat.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="styles.css?v=5">
-<link rel="stylesheet" href="library.css?v=6">
+<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="library.css?v=7">
 </head>
 <body>
 
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="top">
-  <a class="brand" href="index.html" aria-label="StageRig, home page">
-    <img src="assets/img/wordmark.svg" alt="StageRig" width="140" height="30">
-  </a>
-  <nav aria-label="Sections">
-    <a href="index.html#stagerig">StageRig</a>
-    <a href="index.html#os">StageRig OS</a>
-    <a href="index.html#vstenv">VST Environment</a>
-    <a href="library.html" aria-current="page">Library</a>
-    <a class="nav-cta" href="index.html#start">Get started</a>
-  </nav>
+<header class="top" id="site-header">
+  <noscript><a class="brand" href="index.html">StageRig</a>
+    <nav aria-label="Sections"><a href="index.html#vstenv">VST Environment</a><a href="works.html">What works</a><a href="index.html#start">Get started</a></nav></noscript>
 </header>
+<script src="site.js?v=1"></script>
 
 <main id="main">
 
@@ -216,19 +209,8 @@
 
 </main>
 
-<footer class="foot">
-  <img src="assets/img/wordmark.svg" alt="StageRig" width="117" height="25">
-  <nav aria-label="Projects on GitHub">
-    <span>Source on GitHub:</span>
-    <a href="https://github.com/dguedry/stagerig">StageRig</a>
-    <a href="https://github.com/dguedry/stagerig-os">StageRig OS</a>
-    <a href="https://github.com/dguedry/vstenv">VST Environment</a>
-    <a href="https://github.com/dguedry/stagerig/discussions">Talk about StageRig</a>
-    <a href="https://github.com/dguedry/stagerig/issues">Report a problem</a>
-  </nav>
-  <p>Free software under the GPL-3.0. The sounds in the library are placed in
-    the public domain (CC0) by the people who share them, and so are the recipes. Plugin names belong
-    to their makers, and none of these projects is affiliated with them.</p>
+<footer class="foot" id="site-footer">
+  <noscript><p>Free software under the GPL-3.0. <a href="works.html">Which Windows plugins work</a> · <a href="library.html">Community library</a></p></noscript>
 </footer>
 
 <script type="module" src="library.js?v=10"></script>

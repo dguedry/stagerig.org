@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Which Windows plugins work in VST Environment</title>
+<title>Which Windows plugins work on Linux: VST Environment</title>
 <meta name="description" content="Which Windows plugins and vendor store apps work on Linux in VST Environment, from the computers that share it and what the people using them say.">
 <link rel="canonical" href="https://stagerig.org/works.html">
-<meta property="og:title" content="Which Windows plugins work in VST Environment">
+<meta property="og:title" content="Which Windows plugins work on Linux: VST Environment">
 <meta property="og:description" content="From the computers that share it, and what the people using them say.">
 <meta property="og:image" content="https://stagerig.org/assets/img/social.jpg">
 <meta property="og:url" content="https://stagerig.org/works.html">
@@ -16,38 +16,59 @@
 <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/img/icon-256.png">
 <link rel="preload" href="assets/fonts/montserrat.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="styles.css?v=5">
-<link rel="stylesheet" href="library.css?v=6">
+<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="library.css?v=7">
 </head>
 <body>
 
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="top">
-  <a class="brand" href="index.html" aria-label="StageRig, home page">
-    <img src="assets/img/wordmark.svg" alt="StageRig" width="140" height="30">
-  </a>
-  <nav aria-label="Sections">
-    <a href="index.html#stagerig">StageRig</a>
-    <a href="index.html#os">StageRig OS</a>
-    <a href="index.html#vstenv">VST Environment</a>
-    <a href="library.html">Library</a>
-    <a class="nav-cta" href="index.html#start">Get started</a>
-  </nav>
+<header class="top" id="site-header">
+  <noscript><a class="brand" href="index.html">StageRig</a>
+    <nav aria-label="Sections"><a href="index.html#vstenv">VST Environment</a><a href="works.html">What works</a><a href="index.html#start">Get started</a></nav></noscript>
 </header>
+<script src="site.js?v=1"></script>
 
 <main id="main">
 
 <section class="product library" id="works">
   <div class="intro">
     <p class="eyebrow">VST Environment</p>
-    <h2>Which Windows plugins work</h2>
-    <p class="lede">People who use <a href="index.html#vstenv">VST Environment</a> can
-      share which of their Windows plugins and vendor store apps work. The app
-      sees whether a plugin starts in their DAW and whether a store app opens;
-      people say whether it works for them and, if not, what goes wrong. Nothing
-      here names anyone. A plugin or app is listed once two computers share it.</p>
+    <h2>Which Windows plugins work on Linux</h2>
+    <p class="lede"><a href="index.html#vstenv">VST Environment</a> runs Windows
+      instruments and effects on Linux, much as Steam runs Windows games there.
+      This is the list of what people have running, plugin by plugin.</p>
   </div>
+
+  <p class="wip"><b>This list is new and still filling in.</b> Many more plugins
+    work than you see here. Sharing only began in December 2026, it is off unless
+    someone turns it on, and a plugin is listed once two computers share it. If
+    yours is not here, that says nothing bad about it: the
+    <a href="index.html#vstenv">vendors tested</a> on the home page are a better
+    guide for now.</p>
+
+  <ol class="steps how four">
+    <li>
+      <h3>People turn sharing on</h3>
+      <p>In VST Environment, under Health. Nothing is sent until they do, and
+        nothing here names anyone.</p>
+    </li>
+    <li>
+      <h3>The app sees what starts</h3>
+      <p>Whether each plugin finished starting in their DAW, and whether each
+        maker's store app opened.</p>
+    </li>
+    <li>
+      <h3>People say whether it works</h3>
+      <p>The <b>Works?</b> button beside a plugin: yes, or what goes wrong
+        (no sound, the window, the licence, a crash).</p>
+    </li>
+    <li>
+      <h3>Problems get fixed</h3>
+      <p>What is reported broken is what gets looked at first. Fixes are
+        listed here with the version they came in.</p>
+    </li>
+  </ol>
 
   <div class="lib-bar">
     <label class="search">
@@ -80,19 +101,8 @@
 
 </main>
 
-<footer class="foot">
-  <img src="assets/img/wordmark.svg" alt="StageRig" width="117" height="25">
-  <nav aria-label="Projects on GitHub">
-    <span>Source on GitHub:</span>
-    <a href="https://github.com/dguedry/stagerig">StageRig</a>
-    <a href="https://github.com/dguedry/stagerig-os">StageRig OS</a>
-    <a href="https://github.com/dguedry/vstenv">VST Environment</a>
-    <a href="https://github.com/dguedry/stagerig/discussions">Talk about StageRig</a>
-    <a href="https://github.com/dguedry/stagerig/issues">Report a problem</a>
-  </nav>
-  <p>Free software under the GPL-3.0. The sounds in the library are placed in
-    the public domain (CC0) by the people who share them, and so are the recipes. Plugin names belong
-    to their makers, and none of these projects is affiliated with them.</p>
+<footer class="foot" id="site-footer">
+  <noscript><p>Free software under the GPL-3.0. <a href="works.html">Which Windows plugins work</a> · <a href="library.html">Community library</a></p></noscript>
 </footer>
 
 <script type="module" src="works.js?v=3"></script>

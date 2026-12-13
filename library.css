@@ -171,3 +171,7 @@ button.button.star.on { border-color: var(--amber); color: var(--amber); }
 #fixes-section { margin-top: 48px; }
 .fixes-head { margin: 0 0 6px; font-size: 22px; }
 .sound .fix b { color: var(--text, inherit); }
+
+/* A notice above a list that is still filling in. */
+.wip { margin: 28px 0 0; padding: 16px 20px; border: 1px solid var(--amber); border-radius: 14px; background: rgba(249, 155, 36, .08); color: var(--soft); font-size: 16px; max-width: 62em; }
+.wip b { color: var(--text); }
