@@ -228,9 +228,10 @@ code { font-family: var(--mono); font-size: .9em; }
 .own b { color: var(--text); }
 .own .code { margin: 4px 0 12px; }
 .tabs { display: inline-flex; gap: 4px; padding: 4px; margin: 2px 0 8px; border-radius: 999px; background: #020810; border: 1px solid var(--line); }
-.tabs button { border: 0; background: none; cursor: pointer; padding: 6px 14px; border-radius: 999px; color: var(--soft); font: 600 13px var(--display); }
-.tabs button:hover { color: var(--white); }
-.tabs button[aria-selected="true"] { background: var(--amber); color: #14100a; }
+.tabs button, .tabs a { border: 0; background: none; cursor: pointer; padding: 6px 14px; border-radius: 999px; color: var(--soft); font: 600 13px var(--display); }
+.tabs a { text-decoration: none; }
+.tabs button:hover, .tabs a:hover { color: var(--white); }
+.tabs button[aria-selected="true"], .tabs a[aria-current="page"] { background: var(--amber); color: #14100a; }
 .own [hidden] { display: none; }
 .own .note { margin: 4px 0 0; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14.5px; }
 
@@ -261,7 +262,7 @@ code { font-family: var(--mono); font-size: .9em; }
   .get { padding: 22px; }
   .measure { padding: 22px; }
   .tabs { display: flex; flex-wrap: wrap; border-radius: 18px; }
-  .tabs button { padding: 6px 11px; }
+  .tabs button, .tabs a { padding: 6px 11px; }
 }
 @media (min-width: 601px) and (max-width: 900px) {
   .features { grid-template-columns: 1fr 1fr; }

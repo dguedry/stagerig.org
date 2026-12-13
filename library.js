@@ -994,11 +994,17 @@ async function hideRecipe(r, hidden) {
 
 // ---- Sounds or recipes ---------------------------------------------------------------------------------------
 
+const SOUNDS_TITLE = document.title;
 function setView(v, { keepHash = false } = {}) {
   view = v;
   const r = v === 'recipes';
-  $('view-sounds').setAttribute('aria-selected', String(!r));
-  $('view-recipes').setAttribute('aria-selected', String(r));
+  // Recipes are part of What works (VST Environment); sounds are StageRig's page. One file, two pages.
+  $('views').hidden = !r;
+  document.title = r ? 'Recipes for Windows plugins on Linux: VST Environment' : SOUNDS_TITLE;
+  for (const a of document.querySelectorAll('#site-header nav a')) {
+    const mine = a.getAttribute('href') === (r ? 'works.html' : 'library.html');
+    if (mine) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
   for (const id of ['sounds-intro', 'kinds', 'sounds', 'sounds-note']) $(id).hidden = r;
   for (const id of ['recipes-intro', 'recipe-kinds', 'recipes', 'recipes-note']) $(id).hidden = !r;
   closeShare();
@@ -1023,6 +1029,8 @@ function readHash() {
     setView('recipes', { keepHash: true });
   } else if (h === '#recipes') {
     setView('recipes', { keepHash: true });
+  } else if (!h && view === 'recipes') {
+    setView('sounds', { keepHash: true });          // the header's Sounds link, followed from the recipes
   }
 }
 
@@ -1182,8 +1190,6 @@ $('email-button').addEventListener('click', openEmail);
 $('email-form').addEventListener('submit', submitEmail);
 $('email-cancel').addEventListener('click', closeEmail);
 $('email-again').addEventListener('click', openEmail);
-$('view-sounds').addEventListener('click', () => setView('sounds'));
-$('view-recipes').addEventListener('click', () => setView('recipes'));
 window.addEventListener('hashchange', readHash);
 $('ban-form').addEventListener('submit', (ev) => {
   ev.preventDefault();

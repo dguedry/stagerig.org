@@ -5,7 +5,9 @@
   var page = location.pathname.split('/').pop() || 'index.html';
   var home = page === 'index.html';
   var to = function (anchor) { return (home ? '' : 'index.html') + '#' + anchor; };
-  var current = function (name) { return page === name ? ' aria-current="page"' : ''; };
+  // library.html is two pages: the sounds, and (at #recipes) the recipes, which belong to What works
+  var recipes = page === 'library.html' && /^#recipe/.test (location.hash);
+  var current = function (name) { return (recipes ? 'works.html' : page) === name ? ' aria-current="page"' : ''; };
 
   var header = document.getElementById('site-header');
   if (header) header.innerHTML =
@@ -16,7 +18,7 @@
       '<a href="' + to ('os') + '">StageRig OS</a>' +
       '<a href="' + to ('vstenv') + '">VST Environment</a>' +
       '<a href="works.html"' + current ('works.html') + '>What works</a>' +
-      '<a href="' + to ('about') + '">About</a>' +
+      '<a href="library.html"' + current ('library.html') + '>Sounds</a>' +
       '<a class="nav-cta" href="' + to ('start') + '">Get started</a>' +
     '</nav>';
 
@@ -28,7 +30,9 @@
       '<nav aria-label="More on this site">' +
         '<span>More:</span>' +
         '<a href="works.html">Which Windows plugins work</a>' +
-        '<a href="library.html">Community library</a>' +
+        '<a href="library.html">Sounds players share</a>' +
+        '<a href="library.html#recipes">Recipes for Windows plugins</a>' +
+        '<a href="' + to ('about') + '">About</a>' +
         '<a href="' + to ('why') + '">Why Linux</a>' +
       '</nav>' +
       '<nav aria-label="Projects on GitHub">' +

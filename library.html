@@ -16,8 +16,8 @@
 <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/img/icon-256.png">
 <link rel="preload" href="assets/fonts/montserrat.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="styles.css?v=6">
-<link rel="stylesheet" href="library.css?v=8">
+<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="library.css?v=9">
 </head>
 <body>
 
@@ -25,38 +25,47 @@
 
 <header class="top" id="site-header">
   <noscript><a class="brand" href="index.html">StageRig</a>
-    <nav aria-label="Sections"><a href="index.html#vstenv">VST Environment</a><a href="works.html">What works</a><a href="index.html#start">Get started</a></nav></noscript>
+    <nav aria-label="Sections"><a href="index.html#vstenv">VST Environment</a><a href="works.html">What works</a><a href="library.html">Sounds</a><a href="index.html#start">Get started</a></nav></noscript>
 </header>
-<script src="site.js?v=1"></script>
+<script src="site.js?v=2"></script>
 
 <main id="main">
 
 <section class="product library" id="library">
-  <div class="tabs views" role="tablist" aria-label="What to browse" id="views">
-    <button type="button" role="tab" id="view-sounds" aria-selected="true">Sounds and effects</button>
-    <button type="button" role="tab" id="view-recipes" aria-selected="false">Recipes for Windows plugins</button>
-  </div>
-
   <div class="intro" id="recipes-intro" hidden>
-    <p class="eyebrow">The library</p>
+    <p class="eyebrow">VST Environment</p>
     <h2>Recipes for Windows plugins</h2>
     <p class="lede">A recipe is the few settings that made a Windows plugin, program
       or installer work on Linux in <a href="index.html#vstenv">VST Environment</a>.
       People share the one that worked for them from the app, and the app shows
       you the recipes for what you have. You decide whether to use one. A star
-      says: this worked for me too, so the most starred is the one to trust.
-      See also <a href="works.html">which Windows plugins work</a>.</p>
+      says: this worked for me too, so the most starred is the one to trust.</p>
   </div>
 
   <div class="intro" id="sounds-intro">
-    <p class="eyebrow">The library</p>
+    <p class="eyebrow">StageRig</p>
     <h2>Sounds and effects the players share</h2>
-    <p class="lede">A ready sound is a whole StageRig program in one small file:
-      its instruments, effects, splits and levels. A set of effects is a chain
-      of effects kept as it was set, with its own knobs, to put on any sound
-      or on the main output. These were made by people who
-      play StageRig, and every one is free to use for anything, on stage or on a
-      record, with nothing owed to anyone.</p>
+    <p class="lede">These are whole sounds and sets of effects that people who
+      play StageRig built on their own rigs and shared. A sound is a StageRig
+      program in one small file: its instruments, effects, splits and levels.
+      A set of effects is a chain kept as it was set, with its own knobs, to
+      put on any sound or on the main output.</p>
+    <p class="lede">Many are built from the free instruments and plugins in
+      <a href="https://github.com/dguedry/stagerig-sounds">StageRig Sounds</a>,
+      so they play as soon as that is installed. Some use Linux plugins of
+      their own, and some use Windows plugins, which you need to have
+      installed through <a href="index.html#vstenv">VST Environment</a>. Each
+      card lists what it plays through. Every one is free to use for anything,
+      on stage or on a record, with nothing owed to anyone.</p>
+  </div>
+
+  <div class="tabs" id="views" hidden>
+    <a href="works.html">Everything</a>
+    <a href="works.html#plugins">Plugins</a>
+    <a href="works.html#apps">Store apps</a>
+    <a href="works.html#fixed">Fixed</a>
+    <a href="works.html#known">Known problems</a>
+    <a href="library.html#recipes" aria-current="page">Recipes</a>
   </div>
 
   <div class="lib-bar">
@@ -210,9 +219,9 @@
 </main>
 
 <footer class="foot" id="site-footer">
-  <noscript><p>Free software under the GPL-3.0. <a href="works.html">Which Windows plugins work</a> · <a href="library.html">Community library</a></p></noscript>
+  <noscript><p>Free software under the GPL-3.0. <a href="works.html">Which Windows plugins work</a> · <a href="library.html">Sounds players share</a></p></noscript>
 </footer>
 
-<script type="module" src="library.js?v=10"></script>
+<script type="module" src="library.js?v=11"></script>
 </body>
 </html>
