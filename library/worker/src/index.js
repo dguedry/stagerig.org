@@ -78,6 +78,48 @@ function str (v, max, what, { required = false } = {}) {
   return t;
 }
 
+/* A web address that is opened on a player's computer: http(s), and no character a shell could read as more
+   than text. StageRig up to 0.1.161 handed the address to a shell inside double quotes, where $(...) and
+   backticks run as commands; a browser needs none of these characters unencoded. */
+const WEB_ADDRESS = /^https?:\/\/[^\s"'`$\\;|<>(){}\u0000-\u001f\u007f]+$/i;
+
+/* A path under somebody's home folder says who they are: the folder becomes "~". A web address that
+   happens to have /home/ in it is left alone (the match starts a path, it is not in the middle of one). */
+function noHome (s) {
+  return s.replace (/(^|[\s"'=:;,|(\[]|file:\/\/)\/(?:home|Users)\/[^\/\s"'|]+/g, '$1~')
+          .replace (/(^|[\s"'=;,|(\[])[A-Za-z]:[\\\/]Users[\\\/][^\\\/\s"'|]+/g, '$1~');
+}
+
+/* A shared file with every home folder in it taken out: what is stored, and what is served (files stored
+   before this was checked are cleaned on their way out). The text as it was when there is nothing to take out. */
+function scrubFile (fileText) {
+  let parsed, changed = false;
+  try { parsed = JSON.parse (fileText); } catch { return fileText; }
+  const walk = (v) => {
+    if (typeof v === 'string') { const t = noHome (v); if (t !== v) changed = true; return t; }
+    if (Array.isArray (v)) return v.map (walk);
+    if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys (v)) o[k] = walk (v[k]); return o; }
+    return v;
+  };
+  const out = walk (parsed);
+  return changed ? JSON.stringify (out) : fileText;
+}
+
+/* The plugins of a row as they are given out: rows from before the checks above lose an address that is
+   not safe to open and a home folder in an id. */
+function pluginsOut (stored) {
+  let list;
+  try { list = JSON.parse (stored || '[]'); } catch { return []; }
+  if (!Array.isArray (list)) return [];
+  return list.map ((p) => {
+    if (!p || typeof p !== 'object') return p;
+    const out = { ...p };
+    if (typeof out.id === 'string') out.id = noHome (out.id);
+    if (out.source !== undefined && !(typeof out.source === 'string' && WEB_ADDRESS.test (out.source))) delete out.source;
+    return out;
+  });
+}
+
 function pluginsOf (v) {
   if (v === undefined) return [];
   if (!Array.isArray (v) || v.length > 64) throw new Fail (400, 'plugins must be a list');
@@ -86,7 +128,7 @@ function pluginsOf (v) {
     const out = { name: str (p.name, 120, "a plugin's name", { required: true }),
                   format: str (p.format, 40, "a plugin's format"), maker: str (p.maker, 120, "a plugin's maker") };
     const id = str (p.id, 500, "a plugin's id");
-    if (id) out.id = id;
+    if (id) out.id = noHome (id);
     if (p.bridged === true) out.bridged = true;     // a Windows plugin, through yabridge (vstenv) on the sharer's computer
     const stable = str (p.stableId, 200, "a plugin's stable id");
     if (stable) out.stableId = stable;              // what names it wherever it is installed: vst3:<class id>, clap:<id>, lv2:<uri>
@@ -95,7 +137,7 @@ function pluginsOf (v) {
     const library = str (p.library, 120, "a sample library's name");
     if (library) out.library = library;
     const source = str (p.source, 300, "a sample library's web address");
-    if (source && /^https?:\/\/[^\s"<>]+$/i.test (source)) out.source = source;
+    if (source && WEB_ADDRESS.test (source)) out.source = source;
     return out;
   });
 }
@@ -187,7 +229,7 @@ async function verifyGoogle (env, token) {
 // ---- Sounds ---------------------------------------------------------------------
 
 function soundOut (row, { admin = false, session = null, starred = new Set(), } = {}) {
-  const s = { id: row.id, name: row.name, kind: row.kind, about: row.about, plugins: JSON.parse (row.plugins || '[]'),
+  const s = { id: row.id, name: row.name, kind: row.kind, about: row.about, plugins: pluginsOut (row.plugins),
               size: row.size, uploaderName: row.uploader_name, licence: row.licence, stagerigVersion: row.stagerig_version,
               createdAt: row.created_at, downloads: row.downloads, stars: row.stars, notes: row.notes || 0, what: row.what || 'sound' };
   if (row.updated_at) s.updatedAt = row.updated_at;
@@ -218,7 +260,7 @@ async function getFile (request, env, id) {
   if (!obj) throw new Fail (404, 'The sound\'s file is missing');
   await env.DB.prepare ('UPDATE sounds SET downloads = downloads + 1 WHERE id = ?').bind (id).run();
   const filename = row.name.replace (/[^\w .,'&()+-]/g, '_').slice (0, 80) + extOf (row.what);
-  return new Response (obj.body, { headers: { 'Content-Type': 'application/json; charset=utf-8',
+  return new Response (scrubFile (await obj.text()), { headers: { 'Content-Type': 'application/json; charset=utf-8',
                                                'Content-Disposition': `attachment; filename="${filename}"`,
                                                'Cache-Control': 'no-store' } });
 }
@@ -232,8 +274,8 @@ async function soundIn (request) {
   const plugins = pluginsOf (body.plugins);
   const version = str (body.stagerigVersion, 40, 'The StageRig version');
   if (typeof body.file !== 'string' || !body.file) throw new Fail (400, 'The sound file is missing');
-  const bytes = utf8.encode (body.file);
-  if (bytes.length > MAX_FILE) throw new Fail (413, 'This sound is too big to share (over 1 MB)');
+  if (utf8.encode (body.file).length > MAX_FILE) throw new Fail (413, 'This sound is too big to share (over 1 MB)');
+  const bytes = utf8.encode (scrubFile (body.file));     // no home folder is kept, whatever sent it
   let parsed;
   try { parsed = JSON.parse (body.file); } catch { throw new Fail (400, 'The sound file is not a StageRig sound'); }
   // What it is is read from the file itself: a sound, or a set of effects

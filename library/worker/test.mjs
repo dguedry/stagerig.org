@@ -78,6 +78,27 @@ r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...entry, na
   ok (w && w.plugins[1].library === 'StageRig Pianos' && w.plugins[1].source === undefined && w.plugins[2].source === undefined && w.plugins[2].library === undefined, 'only a web address is kept as a source');
   if (made) await call ('DELETE', `/v1/sounds/${made}`, { token: alice.token });
 }
+// An address is opened on a player's computer, and older StageRigs handed it to a shell: nothing a shell reads is let in.
+// And no home folder is kept: not in a plugin's id, not anywhere in the file.
+{
+  const homeFile = JSON.stringify ({ stagerigSound: 1, name: 'Test Pad', kind: 'Synths', program: { name: 'Test Pad',
+    slots: [{ soundfont: '/home/alice/Music/Grand.sf2', soundFile: 'C:\\Users\\alice\\Pad.nksf', midiEffects: [{ plugin: '/home/alice/.clap/Arp.clap|org.arp' }],
+              note: 'see https://example.org/home/page' }], effects: [], mappings: [] } });
+  r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...entry, name: 'Shell and home', file: homeFile, plugins: [
+    { name: 'A', format: 'SFZ', library: 'A', source: 'https://example.org/$(touch /tmp/x)' },
+    { name: 'B', format: 'SFZ', library: 'B', source: 'https://example.org/`id`' },
+    { name: 'C', format: 'SFZ', library: 'C', source: "https://example.org/a';b|c" },
+    { name: 'D', format: 'SFZ', library: 'D', source: 'https://example.org/get?pack=1&v=2#top' },
+    { name: 'E', format: 'CLAP', id: '/home/alice/.clap/Arp.clap|org.arp' }] } });
+  const made = r.data && r.data.id;
+  const w = made && (await call ('GET', '/v1/sounds')).data.sounds.find ((x) => x.id === made);
+  ok (r.status === 201 && w && w.plugins[0].source === undefined && w.plugins[1].source === undefined && w.plugins[2].source === undefined, 'an address with $( ), backticks, quotes, ; or | is not kept');
+  ok (w && w.plugins[3].source === 'https://example.org/get?pack=1&v=2#top', 'an ordinary address with a query is kept');
+  ok (w && w.plugins[4].id === '~/.clap/Arp.clap|org.arp', 'a home folder in a plugin\'s id is taken out');
+  const got = made ? await (await call ('GET', `/v1/sounds/${made}/file`, { raw: true })).text() : '';
+  ok (got && !got.includes ('alice') && got.includes ('~/Music/Grand.sf2') && got.includes ('https://example.org/home/page'), 'a home folder in the file is taken out, a web address with /home/ in it is not touched');
+  if (made) await call ('DELETE', `/v1/sounds/${made}`, { token: alice.token });
+}
 r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...entry, plugins: [{ name: 'Kontakt 8', format: 'VST3', maker: 'Native Instruments', id: 'Kontakt 8.vst3', bridged: true, stableId: 'vst3:5653544b6f6e74' }, { name: 'Calf', bridged: 'yes' }] } });
 {
   const l = await call ('GET', '/v1/sounds');
