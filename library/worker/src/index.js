@@ -1021,9 +1021,13 @@ async function compatVote (request, env) {
   const problem = verdict === 'broken' ? String (body.problem || 'other') : '';
   if (problem && !PROBLEMS.includes (problem)) throw new Fail (400, 'Not a problem from the list');
   const note = problem === 'other' ? compatText (String (body.note || '').replace (/[\\/]/g, ' '), 200) : '';
+  // "Email me when it's fixed": only beside "does not work". The answer replaces the last one, address included.
+  const email = verdict === 'broken' && body.email ? String (body.email).trim().toLowerCase() : '';
+  if (email && (email.length > 254 || !EMAIL_RE.test (email))) throw new Fail (400, 'That does not look like an email address');
   const install = await compatInstall (env, id), day = now().slice (0, 10);
+  const forget = env.DB.prepare ('DELETE FROM compat_notify WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name);
   if (verdict === 'none') {
-    await env.DB.prepare ('DELETE FROM compat_votes WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name).run();
+    await env.DB.batch ([env.DB.prepare ('DELETE FROM compat_votes WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name), forget]);
     return json ({ ok: true });
   }
   const mine = await env.DB.prepare ('SELECT COUNT(*) AS n FROM compat_votes WHERE install = ? AND day = ?').bind (install, day).first();
@@ -1034,8 +1038,87 @@ async function compatVote (request, env) {
     env.DB.prepare ('DELETE FROM compat_votes WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name),
     env.DB.prepare ('INSERT INTO compat_votes (install, format, name, vendor, version, verdict, problem, note, appVersion, distro, day) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
       .bind (install, format, name, compatText (body.vendor, 60), compatText (body.version, 30), verdict, problem, note, appVersion, distro, day),
+    forget,
   ]);
-  return json ({ ok: true });
+  let notify = false;
+  if (email) {
+    const waiting = await env.DB.prepare ('SELECT COUNT(*) AS n FROM compat_notify WHERE install = ?').bind (install).first();
+    if ((waiting?.n || 0) < NOTIFY_EACH) {
+      const fix = fixFor (await vstenvFixes (env), format, name);
+      await env.DB.prepare ('INSERT OR REPLACE INTO compat_notify (install, format, name, email, known_fix, at) VALUES (?,?,?,?,?,?)')
+        .bind (install, format, name, email, fix && fix.status === 'fixed' ? fix.fixedIn : '', now()).run();
+      notify = true;
+    }
+  }
+  return json ({ ok: true, notify });
+}
+
+// ---- "Email me when it's fixed" -------------------------------------------------------
+
+// A person who says a plugin or app does not work may leave an address. When
+// fixes.json names a fix for it that is newer than the one known when they
+// asked, and that version can be installed (latest.json), one mail goes out and
+// the address is deleted. Nothing else is ever sent to it. Run from the
+// Worker's schedule; addresses a year old are dropped unsent.
+const EMAIL_RE = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;.]{2,}$/;
+const NOTIFY_EACH = 50, NOTIFY_A_RUN = 40, NOTIFY_DAYS = 365;
+
+function fixFor (fixes, format, name) {
+  // The newest fix that names this plugin or app in this format; else its known problem.
+  const mine = fixes.filter ((f) => f.names.includes (String (name).toLowerCase()) && (!f.formats.length || f.formats.includes (String (format).toUpperCase())));
+  const fixed = mine.filter ((f) => f.status === 'fixed').sort ((a, b) => versionCompare (b.fixedIn, a.fixedIn))[0];
+  return fixed || mine[0] || null;
+}
+
+function versionCompare (a, b) {
+  const x = String (a).split ('.').map (Number), y = String (b).split ('.').map (Number);
+  for (let i = 0; i < Math.max (x.length, y.length); ++i) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  return 0;
+}
+
+async function notifyFixed (env) {
+  const out = { sent: [], kept: 0, dropped: 0 };
+  const old = await env.DB.prepare ('DELETE FROM compat_notify WHERE at < ?').bind (new Date (Date.now() - NOTIFY_DAYS * 86400000).toISOString()).run();
+  out.dropped = old.meta?.changes || 0;
+  const rows = (await env.DB.prepare ('SELECT install, format, name, email, known_fix FROM compat_notify ORDER BY at LIMIT 2000').all()).results || [];
+  if (!rows.length) return out;
+  const fixes = await vstenvFixes (env), latest = await latestVstenv (env);
+  for (const row of rows) {
+    const fix = fixFor (fixes, row.format, row.name);
+    const due = fix && fix.status === 'fixed' && latest && versionCompare (fix.fixedIn, latest.version) <= 0
+                && (!row.known_fix || versionCompare (fix.fixedIn, row.known_fix) > 0);
+    if (!due || out.sent.length >= NOTIFY_A_RUN) { ++out.kept; continue; }
+    const gone = () => env.DB.prepare ('DELETE FROM compat_notify WHERE install = ? AND format = ? AND name = ?').bind (row.install, row.format, row.name).run();
+    if (!env.DEV_FAKE_MAIL) {
+      if (!emailConfigured (env) || await mailPausedUntil (env)) { ++out.kept; continue; }
+      const what = fix.note ? `\n\nWhat was done: ${fix.note}` : '';
+      const text = `You told VST Environment that ${row.name} did not work, and asked to hear when it was fixed.\n\n`
+        + `A fix is in VST Environment ${fix.fixedIn}.${what}\n\n`
+        + `To get it: run "flatpak update", then quit VST Environment and start it again. If ${row.name} still does not work, `
+        + `its "Works?" button will ask you again: please say so there.\n\n`
+        + `This is the only mail you will get about it. Your address was kept for this one mail and has now been deleted.\n`;
+      try {
+        await env.EMAIL.send ({ to: row.email, from: env.MAIL_FROM, subject: `${row.name}: a fix is in VST Environment ${fix.fixedIn}`, text,
+                                html: '<p>' + escapeHtml (text).trim().replace (/\n\n/g, '</p><p>').replace (/\n/g, '<br>') + '</p>' });
+      }
+      catch (e) {
+        console.error ('fix mail failed:', e && e.code, e && e.message);
+        if (ACCOUNT_MAIL_ERRORS.test (`${e && e.code} ${e && e.message}`)) { ++out.kept; break; }   // the account cannot send now: try all of them next time
+        await gone(); ++out.dropped; continue;                                                       // the address cannot be mailed: do not keep it
+      }
+    }
+    await gone();
+    out.sent.push ({ format: row.format, name: row.name, version: fix.fixedIn });
+  }
+  return out;
+}
+
+function escapeHtml (t) { return String (t).replace (/&/g, '&amp;').replace (/</g, '&lt;').replace (/>/g, '&gt;').replace (/"/g, '&quot;'); }
+
+// Development only (DEV_FAKE_MAIL): run the schedule's work now and say what it would have mailed.
+async function devNotifyFixed (request, env) {
+  if (!env.DEV_FAKE_MAIL) throw new Fail (404, 'There is no such call');
+  return json (await notifyFixed (env));
 }
 
 // Per plugin or app: how many computers report or vote on it, how many of the
@@ -1166,6 +1249,7 @@ const routes = [
   ['POST',   /^\/v1\/compat$/,                       (q, e) => compatReport (q, e)],
   ['GET',    /^\/v1\/compat$/,                       (q, e) => compatList (q, e)],
   ['POST',   /^\/v1\/compat\/vote$/,                 (q, e) => compatVote (q, e)],
+  ['POST',   /^\/v1\/dev\/notify-fixed$/,           (q, e) => devNotifyFixed (q, e)],
   ['GET',    /^\/v1\/admin\/compat$/,                (q, e) => adminCompat (q, e)],
   ['GET',    /^\/v1\/admin\/players$/,               (q, e) => adminPlayers (q, e)],
   ['GET',    /^\/v1\/admin\/reports$/,               (q, e) => adminReports (q, e)],
@@ -1197,5 +1281,10 @@ export default {
       if (status === 500) console.error (e);
       return json ({ error: e instanceof Fail ? e.message : 'Something went wrong in the library' }, status, cors);
     }
+  },
+  // The schedule (wrangler.toml [triggers]): mail the people who asked to hear of a fix.
+  async scheduled (event, env, ctx) {
+    ctx.waitUntil (notifyFixed (env).then ((r) => { if (r.sent.length || r.dropped) console.log ('fix mails:', JSON.stringify ({ sent: r.sent, kept: r.kept, dropped: r.dropped })); })
+                                    .catch ((e) => console.error ('fix mails failed', e)));
   },
 };

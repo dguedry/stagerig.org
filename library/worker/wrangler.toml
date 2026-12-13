@@ -10,6 +10,10 @@ compatibility_date = "2026-11-01"
 routes = [{ pattern = "library.stagerig.org", custom_domain = true }]
 
 # Where the page lives. Development adds localhost on its own.
+# Every three hours: mail the people who asked to hear when a plugin they reported is fixed.
+[triggers]
+crons = ["23 */3 * * *"]
+
 [vars]
 ALLOWED_ORIGINS = "https://stagerig.org,https://www.stagerig.org"
 # Who sign-in mails are from (an address on stagerig.org, onboarded for sending).

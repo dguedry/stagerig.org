@@ -547,6 +547,44 @@ else console.log ('  (signing in by email is not set up here: skipped)');
       ok (known?.fix?.status === 'known' && known.fix.note === 'k', 'a known problem is shown for its format');
     }
   }
+
+  // "Email me when it's fixed" (needs DEV_FAKE_MAIL, and DEV_VSTENV_FIXES as above with --var DEV_LATEST_VSTENV:0.1.300)
+  {
+    const broken = (name, extra) => call ('POST', '/v1/compat/vote', { body: { id: machine, v: '0.1.206', distro: 'fedora', format: 'VST3', name, verdict: 'broken', problem: 'crash', ...extra } });
+    r = await broken ('Notify Test Synth', { email: 'not an address' });
+    ok (r.status === 400, 'an address that is not one is refused');
+    r = await broken ('Notify Test Synth', { email: 'Someone@Example.org' });
+    ok (r.status === 200 && r.data.notify === true, 'an address beside "does not work" is kept');
+    r = await call ('POST', '/v1/compat/vote', { body: { id: machine, v: '0.1.206', distro: 'fedora', format: 'VST3', name: 'Notify Test Synth 2', verdict: 'works', email: 'someone@example.org' } });
+    ok (r.status === 200 && r.data.notify === false, 'an address beside "works" is not kept');
+    r = await broken ('Fix Test Synth', { email: 'someone@example.org' });
+    ok (r.status === 200 && r.data.notify === true, 'asking about a plugin that already has a fix is kept too');
+    let run = await call ('POST', '/v1/dev/notify-fixed');
+    if (run.status === 404) console.log ('  (skipped: start wrangler dev with DEV_FAKE_MAIL for the fix-mail checks)');
+    else {
+      ok (run.data.sent.length === 0 && run.data.kept >= 2, 'no mail for a plugin with no fix, nor for the fix that was already known when they asked');
+      let forgot = false;
+      try {
+        const { execSync } = await import ('node:child_process');
+        execSync ("npx wrangler d1 execute stagerig-library --local --command \"UPDATE compat_notify SET known_fix = '' WHERE name = 'Fix Test Synth'\"", { stdio: 'ignore' });
+        forgot = true;
+      } catch {}
+      if (!forgot) console.log ('  (skipped: could not edit the local database for the sent-mail check)');
+      else {
+        run = await call ('POST', '/v1/dev/notify-fixed');
+        const sent = run.data.sent.find ((m) => m.name === 'Fix Test Synth');
+        if (!sent) console.log ('  (skipped: start wrangler dev with DEV_VSTENV_FIXES and DEV_LATEST_VSTENV:0.1.300 for the sent-mail check)');
+        else {
+          ok (sent.version === '0.1.300' && run.data.sent.length === 1, 'a fix newer than what was known is mailed, once, for that plugin only');
+          run = await call ('POST', '/v1/dev/notify-fixed');
+          ok (run.data.sent.length === 0, 'and the address is gone after the mail');
+        }
+      }
+      await broken ('Notify Test Synth', {});
+      run = await call ('POST', '/v1/dev/notify-fixed');
+      ok (run.data.kept === 0, 'answering again without an address forgets it');
+    }
+  }
 }
 
 // --- the rest ----------------------------------------------------------------------
