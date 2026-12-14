@@ -32,7 +32,7 @@ function card(x) {
       x.fix.note, issue ? ' (' : null, issue, issue ? ')' : null));
   }
   if (x.unshared && x.fix.status === 'fixed') lines.push(el('p', { class: 'needs' }, 'Nobody has shared it since the fix, so it is not confirmed yet.'));
-  const meta = [x.vendor, x.version && 'version ' + x.version, app ? 'store app' : x.format || 'every format'].filter(Boolean).join(' · ');
+  const meta = [x.vendor, x.version && 'version ' + x.version, app ? 'program' : x.format || 'every format'].filter(Boolean).join(' · ');
   return el('li', { class: 'sound' },
     el('div', { class: 'sound-head' }, el('h3', {}, x.name)),
     el('p', { class: 'meta' }, meta),
@@ -55,7 +55,7 @@ function withFixes(plugins, fixes) {
 
 function render() {
   const q = $('search').value.trim().toLowerCase();
-  const shown = items.filter((x) => (kind === 'all' || (kind === 'known' ? x.fix?.status === 'known' : (kind === 'apps') === (x.format === 'App')))
+  const shown = items.filter((x) => (kind === 'all' || (kind === 'known' ? x.fix?.status === 'known' : (kind === 'programs') === (x.format === 'App')))
     && (!q || `${x.name} ${x.vendor} ${x.format} ${x.also || ''} ${x.fix ? x.fix.note : ''}`.toLowerCase().includes(q)));
   $('list').replaceChildren(...shown.slice(0, limit).map(card));
   $('more').hidden = shown.length <= limit;
@@ -66,7 +66,7 @@ function render() {
       : q ? 'Nothing matches this search.' : kind === 'known' ? 'No known problems listed.' : 'Nothing matches this search.';
 }
 
-// A tab can be linked to: works.html#known, #apps, #plugins.
+// A tab can be linked to: works.html#known, #programs (#apps before), #plugins.
 function choose(b, push) {
   kind = b.dataset.kind; limit = PAGE;
   for (const o of document.querySelectorAll('#kinds button')) o.setAttribute('aria-selected', String(o === b));
@@ -74,7 +74,7 @@ function choose(b, push) {
   render();
 }
 for (const b of document.querySelectorAll('#kinds button')) b.addEventListener('click', () => choose(b, true));
-const linked = document.querySelector(`#kinds button[data-kind="${CSS.escape(location.hash.slice(1))}"]`);
+const linked = document.querySelector(`#kinds button[data-kind="${CSS.escape(location.hash.slice(1) === 'apps' ? 'programs' : location.hash.slice(1))}"]`);
 if (linked) choose(linked, false);
 $('search').addEventListener('input', () => { limit = PAGE; render(); });
 $('more').addEventListener('click', () => { limit += PAGE; render(); });
