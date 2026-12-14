@@ -723,6 +723,12 @@ const VALUE_LABELS = {
   on: 'On', off: 'Off', dxvk: 'DXVK', wine: 'Wine’s Direct3D', gdi: 'No Direct3D 11',
   win7: 'Windows 7', win8: 'Windows 8', win10: 'Windows 10', win11: 'Windows 11',
 };
+// Where VST Environment offers a recipe of each kind. Nothing is applied until the person presses Use it.
+const RECIPE_HOWTO = {
+  programs: 'To use it: in VST Environment, on the Programs page, press the Troubleshoot button (⚙) beside this program, then Use it under “From other players”.',
+  plugins: 'To use it: in VST Environment, on the Plugins page, press the Troubleshoot button (⚙) beside this plugin, then Use it under “From other players”.',
+  installs: 'To use it: install this same file from VST Environment’s Install tab. If its setup does not finish, the app offers this recipe first.',
+};
 const ENV_LABELS = { gpu: 'Graphics', session: 'Desktop', distribution: 'Linux', wine: 'Wine', dxvk: 'DXVK', vstenv: 'VST Environment' };
 
 function settingsList(settings) {
@@ -814,8 +820,11 @@ function recipeCard(r) {
   return el('li', { class: `sound${r.hidden ? ' is-hidden' : ''}${r.id === recipeTarget ? ' is-target' : ''}`, 'data-id': r.id },
     el('div', { class: 'sound-head' }, el('h3', { text: r.name }), el('span', { class: 'pill', text: RECIPE_KINDS[r.kind] || r.kind })),
     r.hidden && el('span', { class: 'flag', text: 'Hidden: only admins see this' }),
-    r.why && el('p', { class: 'about', text: r.why }),
-    settingsList(r.settings), tally, meta, actions);
+    el('p', { class: 'about', text: r.why ? `What was wrong: ${r.why}` : 'The person who shared it did not say what was wrong.' }),
+    el('p', { class: 'about' }, el('b', { text: 'What it changes:' })),
+    settingsList(r.settings),
+    RECIPE_HOWTO[r.kind] && el('p', { class: 'about howto', text: RECIPE_HOWTO[r.kind] }),
+    tally, meta, actions);
 }
 
 // helped: true (a star), false (it did not work), null (take my word back).
