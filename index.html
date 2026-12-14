@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>StageRig: play live on Linux</title>
-<meta name="description" content="StageRig is a free live-performance plugin host for Linux. StageRig OS sets up Ubuntu for low-latency audio, and VST Environment runs your Windows plugins.">
+<title>StageRig: run your band's whole show from one rig</title>
+<meta name="description" content="StageRig runs your band's show from one computer: every player's sound, backing tracks, charts on every music stand and lighting cues, song by song. Your Windows plugins come with you. Free and open source, on Linux.">
 <link rel="canonical" href="https://stagerig.org/">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"StageRig","applicationCategory":"MultimediaApplication","operatingSystem":"Linux","description":"A live-performance plugin host for Linux, for keyboards and for audio.","url":"https://stagerig.org/","license":"https://www.gnu.org/licenses/gpl-3.0.html","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
 </script>
-<meta property="og:title" content="StageRig: play live on Linux">
-<meta property="og:description" content="A live-performance plugin host, a low-latency Ubuntu setup, and your Windows plugins. Free and open source.">
+<meta property="og:title" content="StageRig: run your band's whole show from one rig">
+<meta property="og:description" content="Sounds, backing tracks, charts and lighting cues for every song and every player, moved on from a footswitch or a tablet. Your Windows plugins come with you. Free and open source.">
 <meta property="og:image" content="https://stagerig.org/assets/img/social.jpg">
 <meta property="og:url" content="https://stagerig.org/">
 <meta property="og:type" content="website">
@@ -19,7 +19,7 @@
 <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/img/icon-256.png">
 <link rel="preload" href="assets/fonts/montserrat.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
 
@@ -35,25 +35,30 @@
 
 <section class="hero">
   <div class="hero-inner">
-    <p class="eyebrow">Free and open source, for Linux</p>
-    <h1>Play live <span class="amber">on Linux.</span></h1>
-    <p class="lede">StageRig is a plugin host for playing live. It loads
-      Linux plugins and Windows plugins, keeps a sound for each song, and
-      changes between them from the keyboard or a footswitch. A tablet or
-      phone controls it from anywhere on stage, with no app to install.
-      Guitars and microphones play through it with their own effects, and it
-      sends MIDI to hardware synths, pedal boards and the lights. It plays
-      backing tracks, audio or MIDI, that step through the song's parts for you,
-      and it can record the show.</p>
+    <p class="eyebrow">Free and open source, for the whole band</p>
+    <h1>Run the whole show <span class="amber">from one rig.</span></h1>
+    <p class="lede">StageRig runs your band's show from one computer. Each
+      song brings back every player's sound, the backing tracks, the charts on
+      every music stand and the lighting cues, and a footswitch or a tablet
+      moves the whole band to the next part. Change a song's key tonight and
+      the keyboards, tracks and charts follow. Your Windows instruments and
+      effects come with you, and it runs on Linux, set up to do one job: no
+      updates, pop-ups or sleep in the middle of a set.</p>
     <p class="actions">
       <a class="button primary" href="#start">Build the rig</a>
       <a class="button" href="#install">Install the apps</a>
     </p>
+    <p class="hero-note">New to Linux? One script sets up a fresh Ubuntu for
+      you, and your Windows plugins install from their makers' own apps.</p>
   </div>
   <dl class="proof">
     <div>
       <dt>Plugins</dt>
       <dd>VST3, CLAP, LV2 and LADSPA. Windows VST3 and CLAP plugins load through <a href="https://github.com/robbert-vdh/yabridge">yabridge</a>. Each plugin runs in its own process</dd>
+    </div>
+    <div>
+      <dt>Windows plugins</dt>
+      <dd>Kontakt, Spitfire, Arturia, iZotope and more, installed from their makers' own apps by <a href="#vstenv">VST Environment</a></dd>
     </div>
     <div>
       <dt>Samples</dt>
@@ -66,6 +71,14 @@
     <div>
       <dt>Tablet</dt>
       <dd>a web page on any tablet or phone shows the set list, sounds, knobs and charts</dd>
+    </div>
+    <div>
+      <dt>Lights</dt>
+      <dd>a lighting cue, a synth patch or a pedal board change sent as MIDI with each song and part</dd>
+    </div>
+    <div>
+      <dt>Recording</dt>
+      <dd>every output to its own file, as it left for the desk, and what the keyboards played as MIDI</dd>
     </div>
     <div>
       <dt>Install</dt>
@@ -82,8 +95,8 @@
   <a class="card" href="#stagerig">
     <img src="assets/img/stagerig-icon.svg" alt="" width="56" height="56">
     <h2>StageRig</h2>
-    <p>The live host. Sounds, songs and set lists, changed from the
-      keyboard, a footswitch or a tablet.</p>
+    <p>The show computer: sounds, tracks, charts and lighting cues for the
+      whole band, run from a footswitch or a tablet.</p>
     <span class="more">The app</span>
   </a>
   <a class="card" href="#os">
@@ -104,12 +117,59 @@
   </a>
 </section>
 
+<section class="product" id="band">
+  <div class="intro">
+    <p class="eyebrow">The whole band</p>
+    <h2>Something for everyone in the band</h2>
+    <p class="lede">StageRig started as a keyboard player's rig. It now runs
+      the show around the whole band: each song brings back what every player
+      needs, and moves on together.</p>
+  </div>
+  <ul class="features">
+    <li>
+      <h3>Keyboards</h3>
+      <p>A sound for every song and part, Windows instruments like Kontakt
+        among them, changed without cutting a note. Your keyboard's knobs
+        follow the instrument you play.</p>
+    </li>
+    <li>
+      <h3>Guitar and vocals</h3>
+      <p>Microphones and guitars play through their own effects, which change
+        with the song. A tuner on the tablet, and guitar tabs that move to a
+        new key the way a guitarist would, with a capo or other frets.</p>
+    </li>
+    <li>
+      <h3>Horns, strings and anyone who reads</h3>
+      <p>Each music stand's tablet opens that player's part for every song as
+        the set moves on, and a trumpet or saxophone part comes out in the key
+        its player reads. <a href="#charts">Charts for every player</a>.</p>
+    </li>
+    <li>
+      <h3>Whoever runs the set</h3>
+      <p>The set list, the song's parts from a footswitch, and a key change
+        tonight that the keyboards, backing tracks and charts all follow.
+        <a href="#key">A song in another key</a>.</p>
+    </li>
+    <li>
+      <h3>Backing tracks</h3>
+      <p>Audio or MIDI tracks that step through the song's parts with you,
+        and stretch and transpose with the song.</p>
+    </li>
+    <li>
+      <h3>Lights, gear and the recording</h3>
+      <p>Lighting cues, synth patches and pedal board changes go out as MIDI
+        with each song and part. Every level is on the tablet, and every output
+        can be recorded to its own file.</p>
+    </li>
+  </ul>
+</section>
+
 <section class="product" id="stagerig">
   <div class="intro">
     <p class="eyebrow">The app</p>
     <h2>StageRig</h2>
-    <p class="lede">A live-performance plugin host, for keyboards and for
-      audio. A live host is the program a player uses on stage to change
+    <p class="lede">A live-performance plugin host for the whole band:
+      keyboards, guitars, vocals, tracks, charts and lights. A live host is the program a player uses on stage to change
       sounds from song to song; it is not a DAW. Linux has good DAWs and
       plugin hosts, but I could not find a live host for it, so I wrote
       one.</p>
@@ -176,7 +236,7 @@
         shows what each input is sending.</p>
     </li>
     <li>
-      <h3>A song in another key, tonight</h3>
+      <h3 id="key">A song in another key, tonight</h3>
       <p>Change a song's key from the tablet or the laptop and choose what
         moves: the keyboards, so the chart stays as written and your hands
         play what they know, or the chart, shown in the new key. The
@@ -249,7 +309,7 @@
         shows them on the laptop as well. A phone opens the same page as
         the tablet, and StageRig can serve its own wifi when the venue has
         none.</p>
-      <p>Every player gets their own page. Give each chart to its stand
+      <p id="charts">Every player gets their own page. Give each chart to its stand
         (Cello, Trumpet, Violin 1), tell each tablet which stand it is, and
         it opens that player's part for every song as the set moves on. One
         MusicXML score serves the whole band: each instrument is shown
@@ -738,7 +798,7 @@ flatpak install --user vstenv io.github.dguedry.vstenv</code></pre>
 <section class="product" id="why">
   <div class="intro">
     <p class="eyebrow">Why Linux</p>
-    <h2>Why run a show on Linux</h2>
+    <h2>Why it's rock solid on stage</h2>
     <p class="lede">A computer on a stage has one job for the length of the
       show. Linux can be set up to do only that job, and these are the
       reasons this project uses it.</p>
