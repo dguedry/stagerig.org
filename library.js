@@ -762,7 +762,12 @@ function renderRecipeKinds() {
     })));
 }
 
+// A recipe built into a VST Environment version that is out is no longer needed:
+// off the page for everyone but admins (the app still offers it on older versions).
+const recipeShown = (r) => !r.absorbed || isAdmin();
+
 function recipeMatches(r) {
+  if (!recipeShown(r)) return false;
   if (recipeKind !== 'All' && r.kind !== recipeKind) return false;
   if (!searchText) return true;
   const hay = [r.name, r.why, r.version, r.uploaderName, RECIPE_KINDS[r.kind],
@@ -782,9 +787,10 @@ function renderRecipes() {
   const shown = recipes.filter(recipeMatches).sort(recipeOrder);
   $('recipes').replaceChildren(...shown.map(recipeCard));
   if (!$('status').classList.contains('error')) {
-    if (recipes.length === 0) status('No recipes yet. They come from VST Environment: Troubleshoot, then Share this recipe…');
+    const all = recipes.filter(recipeShown).length;
+    if (all === 0) status('No recipes yet. They come from VST Environment: Troubleshoot, then Share this recipe…');
     else if (shown.length === 0) status('No recipe matches. Try another word, or another kind.');
-    else status(shown.length === recipes.length ? '' : `${plural(shown.length, 'recipe')} of ${recipes.length}`);
+    else status(shown.length === all ? '' : `${plural(shown.length, 'recipe')} of ${all}`);
   }
 }
 
@@ -815,11 +821,15 @@ function recipeCard(r) {
     el('button', { class: 'button quiet small', type: 'button', text: 'Report', onclick: () => reportRecipe(r) }),
     r.mine && el('button', { class: 'button quiet small', type: 'button', text: 'Edit', onclick: () => editRecipe(r) }),
     (r.mine || isAdmin()) && el('button', { class: 'button quiet small danger', type: 'button', text: 'Remove', onclick: () => removeRecipe(r) }),
-    isAdmin() && el('button', { class: 'button quiet small', type: 'button', text: r.hidden ? 'Unhide' : 'Hide', onclick: () => hideRecipe(r, !r.hidden) }));
+    isAdmin() && el('button', { class: 'button quiet small', type: 'button', text: r.hidden ? 'Unhide' : 'Hide', onclick: () => hideRecipe(r, !r.hidden) }),
+    isAdmin() && el('button', { class: 'button quiet small', type: 'button', text: r.absorbedIn ? `Built in: ${r.absorbedIn}` : 'Built in…', onclick: () => absorbRecipe(r) }));
 
   return el('li', { class: `sound${r.hidden ? ' is-hidden' : ''}${r.id === recipeTarget ? ' is-target' : ''}`, 'data-id': r.id },
     el('div', { class: 'sound-head' }, el('h3', { text: r.name }), el('span', { class: 'pill', text: RECIPE_KINDS[r.kind] || r.kind })),
     r.hidden && el('span', { class: 'flag', text: 'Hidden: only admins see this' }),
+    r.absorbedIn && el('span', { class: 'flag', text: r.absorbed
+      ? `Built into VST Environment ${r.absorbedIn}: only admins see this`
+      : `Built into VST Environment ${r.absorbedIn} when it comes out` }),
     el('p', { class: 'about', text: r.why ? `What was wrong: ${r.why}` : 'The person who shared it did not say what was wrong.' }),
     el('p', { class: 'about' }, el('b', { text: 'What it changes:' })),
     settingsList(r.settings),
@@ -884,6 +894,21 @@ async function removeRecipe(r) {
     recipes = recipes.filter((x) => x.id !== r.id);
     renderRecipes();
     status(`The recipe for "${r.name}" is gone.`);
+  } catch (e) {
+    status(e.message, true);
+  }
+}
+
+// The VST Environment version whose own fix makes this recipe unneeded. Once
+// that version is out the recipe leaves this page, and the app stops offering it
+// to anyone who has that version; an empty answer takes the mark off.
+async function absorbRecipe(r) {
+  const v = window.prompt(`Which VST Environment version has this fix built in, so the recipe for "${r.name}" is no longer needed? `
+    + 'It leaves this page once that version is out. Leave it empty to take the mark off.', r.absorbedIn || '');
+  if (v === null) return;
+  try {
+    await api('PATCH', `/recipes/${encodeURIComponent(r.id)}`, { absorbedIn: v.trim() });
+    await loadRecipes(v.trim() ? `The recipe for "${r.name}" is marked as built into ${v.trim().replace(/^v/i, '')}.` : `The recipe for "${r.name}" is no longer marked as built in.`);
   } catch (e) {
     status(e.message, true);
   }

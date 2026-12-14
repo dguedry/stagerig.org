@@ -471,11 +471,26 @@ function envOf (v) {
   return out;
 }
 
-function recipeOut (row, { admin = false, session = null, votes = new Map() } = {}) {
+// a >= b for dotted version numbers (0.1.252 >= 0.1.99)
+function versionAtLeast (a, b) {
+  const x = String (a || '').split ('.').map (Number), y = String (b || '').split ('.').map (Number);
+  for (let i = 0; i < Math.max (x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d > 0;
+  }
+  return true;
+}
+const VERSION_RE = /^[0-9]+(\.[0-9]+){0,3}$/;
+
+/* A recipe an admin marked as built into a VST Environment version: `absorbedIn`,
+   and `absorbed` once that version can be installed (latest.json). The page then
+   leaves it out; the app offers it only to someone on an older version. */
+function recipeOut (row, { admin = false, session = null, votes = new Map(), latest = null } = {}) {
   const r = { id: row.id, kind: row.kind, name: row.name, settings: JSON.parse (row.settings || '{}'), why: row.why, version: row.version,
               env: JSON.parse (row.env || '{}'), uploaderName: row.uploader_name, createdAt: row.created_at,
               helped: row.helped, failed: row.failed };
   if (row.updated_at) r.updatedAt = row.updated_at;
+  if (row.absorbed_in) { r.absorbedIn = row.absorbed_in; r.absorbed = !!(latest && versionAtLeast (latest, row.absorbed_in)); }
   if (admin) { r.hidden = !!row.hidden; r.uploaderUid = row.uploader_uid; }
   if (session) { r.mine = row.uploader_uid === session.uid; if (votes.has (row.id)) r.vote = votes.get (row.id) ? 'helped' : 'failed'; }
   return r;
@@ -489,7 +504,8 @@ async function listRecipes (request, env) {
   let votes = new Map();
   if (session)
     votes = new Map ((await env.DB.prepare ('SELECT recipe_id, helped FROM recipe_votes WHERE uid = ?').bind (session.uid).all()).results.map ((v) => [v.recipe_id, !!v.helped]));
-  return json ({ recipes: rows.map ((r) => recipeOut (r, { admin, session, votes })) });
+  const latest = rows.some ((r) => r.absorbed_in) ? (await latestVstenv (env).catch (() => null))?.version : null;
+  return json ({ recipes: rows.map ((r) => recipeOut (r, { admin, session, votes, latest })) });
 }
 
 /* The table vstenv applies, in its recipes.json shape: for each program, plugin
@@ -503,6 +519,7 @@ async function recipeTable (request, env) {
     if (!RECIPE_KINDS.includes (r.kind) || table[r.kind][r.name]) continue;
     const entry = { ...JSON.parse (r.settings || '{}'), id: r.id, helped: r.helped, failed: r.failed, by: r.uploader_name };
     if (r.why) entry.why = r.why;
+    if (r.absorbed_in) entry.absorbed_in = r.absorbed_in;
     table[r.kind][r.name] = entry;
   }
   return json (table, 200, { 'Cache-Control': 'public, max-age=300' });
@@ -573,6 +590,12 @@ async function editRecipe (request, env, id) {
   if (body.why !== undefined) { sets.push ('why = ?'); args.push (str (body.why, 300, 'The sentence about it')); }
   if (body.version !== undefined) { sets.push ('version = ?'); args.push (str (body.version, 40, 'The version')); }
   if (body.hidden !== undefined) { if (!admin) throw new Fail (403, 'Only the library\'s keepers can hide a recipe'); sets.push ('hidden = ?'); args.push (body.hidden ? 1 : 0); }
+  if (body.absorbedIn !== undefined) {
+    if (!admin) throw new Fail (403, 'Only the library\'s keepers can mark a recipe as built in');
+    const v = String (body.absorbedIn || '').trim().replace (/^v/i, '');
+    if (v && !VERSION_RE.test (v)) throw new Fail (400, 'The version is numbers and dots, like 0.1.252');
+    sets.push ('absorbed_in = ?'); args.push (v);
+  }
   if (!sets.length) throw new Fail (400, 'Nothing to change');
   sets.push ('updated_at = ?'); args.push (now());
   await env.DB.prepare (`UPDATE recipes SET ${sets.join (', ')} WHERE id = ?`).bind (...args, id).run();
@@ -1236,7 +1259,11 @@ async function compatTotals (env, min, notes = false) {
        (SELECT format, name, vendor FROM compat WHERE day >= ?1 AND vendor <> '' UNION ALL SELECT format, name, vendor FROM compat_votes WHERE day >= ?2 AND vendor <> '')
      GROUP BY format, lower(name), vendor ORDER BY n`).bind (since, voteSince).all();
   for (const x of makers.results) { const e = out.get (key (x.format, x.k)); if (e) e.vendor = x.vendor; }   // ascending: the most given is set last
-  const recipes = await env.DB.prepare ("SELECT DISTINCT lower(name) AS name FROM recipes WHERE kind = 'plugins' AND hidden = 0").all().catch (() => ({ results: [] }));
+  const recipes = await env.DB.prepare ("SELECT DISTINCT lower(name) AS name, absorbed_in FROM recipes WHERE kind = 'plugins' AND hidden = 0").all().catch (() => ({ results: [] }));
+  if (recipes.results.some ((r) => r.absorbed_in)) {
+    const latest = (await latestVstenv (env).catch (() => null))?.version;
+    recipes.results = recipes.results.filter ((r) => !r.absorbed_in || !latest || !versionAtLeast (latest, r.absorbed_in));
+  }
   const ext = { VST2: '.dll', VST3: '.vst3', CLAP: '.clap' };
   const withRecipe = new Set (recipes.results.map ((r) => r.name));
   for (const e of out.values()) if (ext[e.format] && withRecipe.has (e.name.toLowerCase() + ext[e.format])) e.recipe = true;

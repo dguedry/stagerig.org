@@ -335,6 +335,26 @@ if (admin.admin) {
   r = await call ('GET', '/v1/admin/reports', { token: admin.token });
   const rep = r.data.reports.find ((x) => x.soundId === id);
   ok (r.status === 200 && rep && rep.reason === 'testing' && rep.soundName.startsWith ('Test Pad v2'), 'an admin reads the reports, with the sound\'s name');
+  // A recipe built into VST Environment: marked by an admin, gone from the page once that version is out
+  r = await call ('PATCH', `/v1/recipes/${rid2}`, { token: bob.token, body: { absorbedIn: '0.0.1' } });
+  ok (r.status === 403, 'only an admin marks a recipe as built in');
+  r = await call ('PATCH', `/v1/recipes/${rid2}`, { token: admin.token, body: { absorbedIn: 'soon' } });
+  ok (r.status === 400, 'built in names a version');
+  r = await call ('PATCH', `/v1/recipes/${rid2}`, { token: admin.token, body: { absorbedIn: 'v0.0.1' } });
+  ok (r.status === 200, 'an admin marks a recipe as built into a version');
+  r = await call ('GET', '/v1/recipes');
+  c = r.data.recipes.find ((x) => x.id === rid2);
+  ok (c && c.absorbedIn === '0.0.1' && c.absorbed === true, 'a recipe built into a version that is out says so (latest.json must answer)');
+  r = await call ('GET', '/v1/recipes/table', { raw: true }); table = await r.json();
+  ok (table.programs['Kontakt 8.exe'].absorbed_in === '0.0.1', 'the table carries the version, so the app skips it once it has that version');
+  r = await call ('PATCH', `/v1/recipes/${rid2}`, { token: admin.token, body: { absorbedIn: '999.0' } });
+  r = await call ('GET', '/v1/recipes');
+  c = r.data.recipes.find ((x) => x.id === rid2);
+  ok (c && c.absorbedIn === '999.0' && c.absorbed === false, 'built into a version not out yet: still shown');
+  r = await call ('PATCH', `/v1/recipes/${rid2}`, { token: admin.token, body: { absorbedIn: '' } });
+  r = await call ('GET', '/v1/recipes');
+  ok (r.data.recipes.find ((x) => x.id === rid2)?.absorbedIn === undefined, 'and the mark can be taken off');
+
   r = await call ('PATCH', `/v1/sounds/${id}`, { token: admin.token, body: { hidden: true } });
   ok (r.status === 200, 'an admin hides a sound');
   r = await call ('GET', '/v1/sounds');

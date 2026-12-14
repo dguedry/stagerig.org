@@ -222,16 +222,17 @@ chooses one (vstenv's `recipes.offered_all` / `use_offered`).
 | `createdAt`, `updatedAt` | string | ISO 8601, UTC; `updatedAt` once edited |
 | `helped`, `failed` | int | how many said it helped, and did not; the sharer's own vote counts as helped |
 | `mine`, `vote` | | only when signed in: whether you shared it; `"helped"` or `"failed"` when you voted |
+| `absorbedIn`, `absorbed` | | when an admin marked it as built into a VST Environment version: that version, and whether it is out yet (latest.json). Recipes are short-term fixes; once the version is out the Recipes page leaves it out for all but admins, and the app stops offering it to anyone who has that version |
 | `hidden`, `uploaderUid` | | only for admins |
 
 | call | needs | does |
 |---|---|---|
 | `GET /v1/recipes` | – | `{ recipes: [...] }`, newest first |
-| `GET /v1/recipes/table` | – | the most starred recipe per name, which vstenv offers (it also reads `GET /v1/recipes` for the rest), in its recipes.json shape: `{ version: 1, programs: {name: {...settings, id, helped, failed, by, why?}}, plugins: {...}, installs: {...} }`. For each name the one recipe that stands: the most helped minus failed, newest among equals, and none with more failures than successes. Cached for five minutes |
+| `GET /v1/recipes/table` | – | the most starred recipe per name, which vstenv offers (it also reads `GET /v1/recipes` for the rest), in its recipes.json shape: `{ version: 1, programs: {name: {...settings, id, helped, failed, by, why?, absorbed_in?}}, plugins: {...}, installs: {...} }`. For each name the one recipe that stands: the most helped minus failed, newest among equals, and none with more failures than successes. Cached for five minutes |
 | `POST /v1/recipes` | sign-in, not banned | `{ kind, name, settings, why?, version?, env? }` → `{ id, same, helped, failed }`, 201. The same kind, name and settings as a recipe already there (`same: true`, 200) counts as a vote that it helped, not a second copy. At most 30 a day each |
 | `PUT /v1/recipes/{id}/vote` | sign-in | `{ helped: true\|false, env? }`: your one vote on it (again replaces); → the counts |
 | `DELETE /v1/recipes/{id}/vote` | sign-in | takes it back |
-| `PATCH /v1/recipes/{id}` | owner, or admin | owner: `{ why?, version? }`; admin: also `{ hidden? }` |
+| `PATCH /v1/recipes/{id}` | owner, or admin | owner: `{ why?, version? }`; admin: also `{ hidden?, absorbedIn? }` (a version like 0.1.252, or empty to take the mark off) |
 | `DELETE /v1/recipes/{id}` | owner, or admin | removes it, its votes and its reports |
 | `POST /v1/recipes/{id}/report` | sign-in | `{ reason }` |
 
