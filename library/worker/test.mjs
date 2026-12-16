@@ -629,6 +629,28 @@ else console.log ('  (signing in by email is not set up here: skipped)');
     }
   }
 
+  // The log the app sends on its own
+  {
+    const send = (body, id = machine) => call ('POST', '/v1/compat/log', { body: { id, v: '0.1.276', distro: 'fedora', format: 'App', name: 'Auto Test ' + stamp, what: 'closed without opening a window', log: 'first', ...body } });
+    r = await send ({}); ok (r.status === 200, 'an automatic log is taken');
+    r = await send ({ log: 'x'.repeat (70000) + ' the end\u0007' }); ok (r.status === 200, 'a second one replaces it');
+    r = await send ({ log: ' ' }); ok (r.status === 400, 'an empty one is refused');
+    r = await send ({ name: 'C:\\x\\y.exe' }); ok (r.status === 400, 'a path is not a name');
+    r = await send ({}, 'f'.repeat (32)); ok (r.status === 403, 'a computer that never checked in is refused');
+    r = await call ('GET', '/v1/compat');
+    ok (!r.data.plugins.some ((x) => x.name === 'Auto Test ' + stamp), 'it is not on the public list');
+    r = await call ('GET', '/v1/admin/autologs'); ok (r.status === 401 || r.status === 403, 'the automatic logs are not public');
+    if (admin.admin) {
+      r = await call ('GET', '/v1/admin/autologs', { token: admin.token });
+      const line = r.data.items?.find ((x) => x.name === 'Auto Test ' + stamp);
+      ok (line && line.computers === 1 && line.what === 'closed without opening a window' && !('install' in line), 'an admin sees what failed, with no computer id');
+      r = await call ('GET', '/v1/admin/autologs?format=APP&name=' + encodeURIComponent ('auto test ' + stamp), { token: admin.token });
+      ok (r.data.logs?.length === 1 && r.data.logs[0].log.length === 64000 && r.data.logs[0].log.endsWith (' the end '), 'and reads the newest, its end');
+      r = await call ('GET', '/v1/admin/compat/said', { token: admin.token });
+      ok (!r.data.said.some ((x) => x.name === 'Auto Test ' + stamp), 'it is not an answer');
+    }
+  }
+
   // "Email me when it's fixed" (needs DEV_FAKE_MAIL, and DEV_VSTENV_FIXES as above with --var DEV_LATEST_VSTENV:0.1.300)
   {
     const broken = (name, extra) => call ('POST', '/v1/compat/vote', { body: { id: machine, v: '0.1.206', distro: 'fedora', format: 'VST3', name, verdict: 'broken', problem: 'crash', ...extra } });

@@ -1108,6 +1108,48 @@ async function adminCompatLogs (request, env) {
   return json ({ plugins: rows });
 }
 
+// The log of something that crashed or would not open, sent by the app itself for people
+// who said yes to that (its first screen, or Health). Kept apart from the votes: nobody
+// said "does not work", so it counts nowhere and no page but the admins' shows it.
+const AUTO_EACH_A_DAY = 20, AUTO_A_DAY = 2000;
+
+async function autoLog (request, env) {
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const id = String (body.id || '').toLowerCase(), appVersion = String (body.v || ''), distro = String (body.distro || 'linux').toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test (id) || !/^[0-9][0-9.]{0,19}$/.test (appVersion) || !/^[a-z0-9._-]{1,32}$/.test (distro))
+    throw new Fail (400, 'Not something VST Environment sends');
+  const format = String (body.format || '').toUpperCase(), name = compatText (body.name, 80);
+  if (!COMPAT_FORMATS.includes (format) || !name) throw new Fail (400, 'Which plugin or app?');
+  const log = typeof body.log === 'string' ? body.log.replace (/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').slice (-LOG_MAX) : '';
+  if (!log.trim()) throw new Fail (400, 'There is no log');
+  const install = await compatInstall (env, id), at = now(), day = at.slice (0, 10);
+  await env.DB.prepare ('DELETE FROM auto_logs WHERE at < ?').bind (new Date (Date.now() - LOG_DAYS * 86400000).toISOString()).run();
+  const mine = await env.DB.prepare ('SELECT COUNT(*) AS n FROM auto_logs WHERE install = ? AND at >= ?').bind (install, day).first();
+  if ((mine?.n || 0) >= AUTO_EACH_A_DAY) throw new Fail (429, 'Enough for today');
+  const all = await env.DB.prepare ('SELECT COUNT(*) AS n FROM auto_logs WHERE at >= ?').bind (day).first();
+  if ((all?.n || 0) >= AUTO_A_DAY) throw new Fail (503, 'Too many logs today');
+  await env.DB.prepare ('INSERT OR REPLACE INTO auto_logs (install, format, name, what, log, appVersion, distro, at) VALUES (?,?,?,?,?,?,?,?)')
+    .bind (install, format, name, compatText (String (body.what || '').replace (/[\\/]/g, ' '), 120), log, appVersion, distro, at).run();
+  return json ({ ok: true });
+}
+
+// For admins: each item once with how many computers sent it, or its logs (?format=&name=).
+async function adminAutoLogs (request, env) {
+  await needAdmin (request, env);
+  const q = new URL (request.url).searchParams;
+  const since = new Date (Date.now() - LOG_DAYS * 86400000).toISOString();
+  if (q.get ('name')) {
+    const rows = (await env.DB.prepare ('SELECT what, log, appVersion, distro, at FROM auto_logs WHERE format = ? AND lower(name) = lower(?) AND at >= ? ORDER BY at DESC LIMIT 20')
+      .bind (String (q.get ('format') || '').toUpperCase(), q.get ('name'), since).all()).results || [];
+    return json ({ logs: rows });
+  }
+  // (with MAX(at), SQLite takes the bare columns from that newest row)
+  const rows = (await env.DB.prepare (
+    `SELECT format, name, what, appVersion, COUNT(*) AS computers, MAX(at) AS newest
+     FROM auto_logs WHERE at >= ? GROUP BY format, lower(name) ORDER BY newest DESC LIMIT 300`).bind (since).all()).results || [];
+  return json ({ items: rows });
+}
+
 // PowerShell scripts of Windows programs that VST Environment's stand-in did not
 // understand, sent by the person (one press, or a switch that is off by default).
 const SCRIPT_MAX = 8000, SCRIPTS_AT_ONCE = 20, SCRIPTS_EACH = 100, SCRIPTS_A_DAY = 5000, SCRIPT_DAYS = 180;
@@ -1378,12 +1420,14 @@ const routes = [
   ['GET',    /^\/v1\/checkin$/,                      (q, e) => appCheckIn (q, e)],
   ['POST',   /^\/v1\/compat$/,                       (q, e) => compatReport (q, e)],
   ['GET',    /^\/v1\/compat$/,                       (q, e) => compatList (q, e)],
+  ['POST',   /^\/v1\/compat\/log$/,                  (q, e) => autoLog (q, e)],
   ['POST',   /^\/v1\/compat\/vote$/,                 (q, e) => compatVote (q, e)],
   ['POST',   /^\/v1\/scripts$/,                      (q, e) => psScripts (q, e)],
   ['GET',    /^\/v1\/admin\/scripts$/,               (q, e) => adminScripts (q, e)],
   ['POST',   /^\/v1\/dev\/notify-fixed$/,           (q, e) => devNotifyFixed (q, e)],
   ['GET',    /^\/v1\/admin\/compat$/,                (q, e) => adminCompat (q, e)],
   ['GET',    /^\/v1\/admin\/compat\/logs$/,          (q, e) => adminCompatLogs (q, e)],
+  ['GET',    /^\/v1\/admin\/autologs$/,              (q, e) => adminAutoLogs (q, e)],
   ['GET',    /^\/v1\/admin\/compat\/said$/,          (q, e) => adminCompatSaid (q, e)],
   ['GET',    /^\/v1\/admin\/players$/,               (q, e) => adminPlayers (q, e)],
   ['GET',    /^\/v1\/admin\/reports$/,               (q, e) => adminReports (q, e)],

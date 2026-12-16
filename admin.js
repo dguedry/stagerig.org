@@ -136,13 +136,13 @@ async function load() {
   status('Loading…');
   const get = (path, fallback) => api('GET', path).catch(() => fallback);
   // (said.said, oldest answers a confirmed fix has cleared are left out by the Worker)
-  const [said, compat, logs, reports, banned, players, vstenv, sounds, recipes, scripts] = await Promise.all([
+  const [said, compat, logs, reports, banned, players, vstenv, sounds, recipes, scripts, autologs] = await Promise.all([
     get('/admin/compat/said', { said: [] }), get('/admin/compat', null), get('/admin/compat/logs', { plugins: [] }),
     get('/admin/reports', { reports: [] }), get('/admin/banned', { banned: [] }),
     get('/admin/players', null), get('/admin/players?app=vstenv', null),
     get('/sounds?what=all', { sounds: [] }), get('/recipes', { recipes: [] }),
-    get('/admin/scripts', { scripts: [] })]);
-  data = { said: said.said || [], confirmed: said.confirmed || 0, compat, logs: logs.plugins || [], scripts: scripts.scripts || [], reports: reports.reports || [], banned: banned.banned || [],
+    get('/admin/scripts', { scripts: [] }), get('/admin/autologs', { items: [] })]);
+  data = { said: said.said || [], confirmed: said.confirmed || 0, compat, logs: logs.plugins || [], scripts: scripts.scripts || [], autologs: autologs.items || [], reports: reports.reports || [], banned: banned.banned || [],
            players, vstenv, sounds: sounds.sounds || [], recipes: recipes.recipes || [] };
   status('');
   render();
@@ -152,11 +152,11 @@ async function load() {
 
 const hasLog = (format, name) => data.logs.some((l) => l.format.toUpperCase() === format.toUpperCase() && l.name.toLowerCase() === name.toLowerCase());
 
-async function showLog(format, name) {
+async function showLog(format, name, from = 'compat/logs') {
   try {
-    const r = await api('GET', `/admin/compat/logs?format=${encodeURIComponent(format)}&name=${encodeURIComponent(name)}`);
+    const r = await api('GET', `/admin/${from}?format=${encodeURIComponent(format)}&name=${encodeURIComponent(name)}`);
     $('log-title').textContent = `${name} (${format}): ${plural((r.logs || []).length, 'log')}`;
-    $('log-text').textContent = (r.logs || []).map((l) => `==== ${l.at} · VST Environment ${l.appVersion} · ${l.distro}\n${l.log}`).join('\n\n') || 'No log is kept for it any more.';
+    $('log-text').textContent = (r.logs || []).map((l) => `==== ${l.at} · VST Environment ${l.appVersion} · ${l.distro}${l.what ? ' · ' + l.what : ''}\n${l.log}`).join('\n\n') || 'No log is kept for it any more.';
     $('log-dialog').showModal();
   } catch (e) { status(e.message, true); }
 }
@@ -171,6 +171,7 @@ function render() {
     tile(data.said.filter((x) => x.fix?.state === 'unconfirmed').length, 'fixed, waiting for someone to confirm', '#said'),
     tile(failing.length, 'fail to start', '#fails'),
     tile(data.logs.reduce((n, l) => n + l.logs, 0), 'logs sent', '#said'),
+    tile(data.autologs.length, 'crashed or would not open', '#autologs'),
     tile(data.scripts.length, 'scripts not understood', '#scripts'),
     tile(data.reports.length, 'flagged in the library', '#reports'));
 
@@ -183,6 +184,13 @@ function render() {
     x.log && el('button', { class: 'button quiet small', type: 'button', text: 'Read the log', onclick: () => showLog(x.format, x.name) })))
     : [el('li', { class: 'empty', text: 'Nobody has said anything does not work.' })]));
   $('said-confirmed').textContent = data.confirmed ? `${plural(data.confirmed, 'older answer')} left this list: someone on the fixed version said it works.` : '';
+
+  $('autologs').replaceChildren(...(data.autologs.length ? data.autologs.map((x) => el('li', {},
+    el('div', {},
+      el('span', { class: 'reason' }, el('b', { text: x.name }), ` (${x.format === 'APP' ? 'App' : x.format}): ${x.what}`),
+      el('span', { class: 'on', text: `${plural(x.computers, 'computer')} · ${formatDate(x.newest)} · VST Environment ${x.appVersion}` })),
+    el('button', { class: 'button quiet small', type: 'button', text: 'Read the log', onclick: () => showLog(x.format, x.name, 'autologs') })))
+    : [el('li', { class: 'empty', text: 'No logs were sent.' })]));
 
   $('fails').replaceChildren(...(failing.length ? failing.map((x) => el('li', {},
     el('div', {},

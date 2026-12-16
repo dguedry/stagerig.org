@@ -151,7 +151,7 @@ them. `app=stagerig` is refused (400): StageRig counts through `/v1/latest`.
 
 ## VST Environment's compatibility report
 
-Off until the person turns it on (Health → "Share which plugins load").
+Off until the person says yes, on the app's one-time screen or under Health.
 
 `POST /v1/compat` `{ id, v, distro, plugins: [{ name, format, vendor, version, status }] }`
 → `{ ok: true, kept }`, or `{ ok: true, kept: 0, already: true }` when this
@@ -177,6 +177,15 @@ sign-in. The computer must have checked in during the last 30 days (403).
 characters, slashes taken out, shown only to admins) or `none`, which takes the
 vote back. One vote per computer per plugin: a new one replaces the last. At
 most 200 votes a day from one computer. Votes count for a year.
+
+`POST /v1/compat/log` `{ id, v, distro, format, name, what, log }` → `{ ok: true }`:
+the log of a plugin or program that crashed or would not open, sent by the app
+itself for people who said yes to that. `what` is the failure in a few words.
+The computer must have checked in (403). The newest per computer and item is
+kept, 64,000 characters, for 90 days; at most 20 a day from one computer. It is
+no vote and counts nowhere. `GET /v1/admin/autologs` (admin) → `{ items: [{
+format, name, what, appVersion, computers, newest }] }`, or with `?format=&name=`
+the logs.
 
 `GET /v1/compat` → `{ min, days, fixes, plugins: [{ name, format, vendor, version, computers, installs, loads, fails, works, broken, brokenBefore?, problems, recipe, fix? }] }`:
 per plugin or app. `computers` is how many report or vote on it (a computer
