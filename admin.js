@@ -18,7 +18,7 @@ const FIX_SAYS = {
   known: () => 'A known problem, listed with a way around it.',
 };
 let session = null, emailRequest = null, emailSignIn = false, googleDrawn = false;
-let data = { said: [], compat: null, logs: [], reports: [], banned: [], players: null, vstenv: null, sounds: [], recipes: [] };
+let data = { said: [], compat: null, logs: [], scripts: [], reports: [], banned: [], players: null, vstenv: null, sounds: [], recipes: [] };
 
 const $ = (id) => document.getElementById(id);
 function el(tag, attrs = {}, ...children) {
@@ -136,12 +136,13 @@ async function load() {
   status('Loading…');
   const get = (path, fallback) => api('GET', path).catch(() => fallback);
   // (said.said, oldest answers a confirmed fix has cleared are left out by the Worker)
-  const [said, compat, logs, reports, banned, players, vstenv, sounds, recipes] = await Promise.all([
+  const [said, compat, logs, reports, banned, players, vstenv, sounds, recipes, scripts] = await Promise.all([
     get('/admin/compat/said', { said: [] }), get('/admin/compat', null), get('/admin/compat/logs', { plugins: [] }),
     get('/admin/reports', { reports: [] }), get('/admin/banned', { banned: [] }),
     get('/admin/players', null), get('/admin/players?app=vstenv', null),
-    get('/sounds?what=all', { sounds: [] }), get('/recipes', { recipes: [] })]);
-  data = { said: said.said || [], confirmed: said.confirmed || 0, compat, logs: logs.plugins || [], reports: reports.reports || [], banned: banned.banned || [],
+    get('/sounds?what=all', { sounds: [] }), get('/recipes', { recipes: [] }),
+    get('/admin/scripts', { scripts: [] })]);
+  data = { said: said.said || [], confirmed: said.confirmed || 0, compat, logs: logs.plugins || [], scripts: scripts.scripts || [], reports: reports.reports || [], banned: banned.banned || [],
            players, vstenv, sounds: sounds.sounds || [], recipes: recipes.recipes || [] };
   status('');
   render();
@@ -170,6 +171,7 @@ function render() {
     tile(data.said.filter((x) => x.fix?.state === 'unconfirmed').length, 'fixed, waiting for someone to confirm', '#said'),
     tile(failing.length, 'fail to start', '#fails'),
     tile(data.logs.reduce((n, l) => n + l.logs, 0), 'logs sent', '#said'),
+    tile(data.scripts.length, 'scripts not understood', '#scripts'),
     tile(data.reports.length, 'flagged in the library', '#reports'));
 
   $('said').replaceChildren(...(data.said.length ? data.said.map((x) => el('li', {},
@@ -189,6 +191,15 @@ function render() {
         + (x.works || x.broken ? ` · ${x.works} say it works, ${x.broken} not` : '') + (x.fix ? ` · ${x.fix.status === 'fixed' ? 'fixed in ' + x.fix.version : 'known problem'}` : '') })),
     hasLog(x.format, x.name) && el('button', { class: 'button quiet small', type: 'button', text: 'Read the log', onclick: () => showLog(x.format, x.name) })))
     : [el('li', { class: 'empty', text: 'Nothing failed to start.' })]));
+
+  $('scripts').replaceChildren(...(data.scripts.length ? data.scripts.map((x) => el('li', {},
+    el('div', {},
+      el('span', { class: 'reason' }, el('b', { text: x.app || 'Unknown program' }), ': ', el('code', { text: x.text.split('\n')[0].slice(0, 160) })),
+      el('span', { class: 'on', text: `${plural(x.computers, 'computer')} · ran ${plural(x.runs, 'time')} · ${formatDate(x.newest)} · VST Environment ${x.appVersion}` })),
+    el('button', { class: 'button quiet small', type: 'button', text: 'Read it', onclick: () => {
+      $('log-title').textContent = x.app || 'Unknown program'; $('log-text').textContent = x.text; $('log-dialog').showModal();
+    } })))
+    : [el('li', { class: 'empty', text: 'No scripts were sent.' })]));
 
   const top = (list) => (list || []).slice(0, 6).map((x) => `${x.name} ${x.n}`).join(', ');
   const counted = (c) => !c ? 'The count is not available.'

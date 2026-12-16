@@ -200,6 +200,14 @@ that file, listed or not: `[{ name, names, formats, status, version, note, issue
 entry, however few share it, each with `notes`: up to 20 "something else"
 sentences, newest first.
 
+`POST /v1/scripts` `{ id, v, distro, scripts: [{ app, text, count }] }` →
+`{ ok: true, kept }`: PowerShell scripts of Windows programs that the app's
+stand-in did not understand, sent when the person presses Send or has turned on
+Health → "Send unrecognised scripts to us". The computer must have checked in
+(403). At most 20 at once, 8,000 characters each, 100 from one computer; kept
+180 days. `GET /v1/admin/scripts` (admin) → `{ scripts: [{ key, app, text,
+computers, runs, appVersion, newest }] }`, each script once.
+
 ## Recipes (vstenv)
 
 [VST Environment](https://github.com/dguedry/vstenv) shares its recipes here

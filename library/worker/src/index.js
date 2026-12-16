@@ -1108,6 +1108,46 @@ async function adminCompatLogs (request, env) {
   return json ({ plugins: rows });
 }
 
+// PowerShell scripts of Windows programs that VST Environment's stand-in did not
+// understand, sent by the person (one press, or a switch that is off by default).
+const SCRIPT_MAX = 8000, SCRIPTS_AT_ONCE = 20, SCRIPTS_EACH = 100, SCRIPTS_A_DAY = 5000, SCRIPT_DAYS = 180;
+
+async function psScripts (request, env) {
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const id = String (body.id || '').toLowerCase(), appVersion = String (body.v || ''), distro = String (body.distro || 'linux').toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test (id) || !/^[0-9][0-9.]{0,19}$/.test (appVersion) || !/^[a-z0-9._-]{1,32}$/.test (distro))
+    throw new Fail (400, 'Not something VST Environment sends');
+  if (!Array.isArray (body.scripts) || !body.scripts.length || body.scripts.length > SCRIPTS_AT_ONCE) throw new Fail (400, `scripts must be a list of 1 to ${SCRIPTS_AT_ONCE}`);
+  const install = await compatInstall (env, id), at = now();
+  await env.DB.prepare ('DELETE FROM ps_scripts WHERE at < ?').bind (new Date (Date.now() - SCRIPT_DAYS * 86400000).toISOString()).run();
+  const mine = await env.DB.prepare ('SELECT COUNT(*) AS n FROM ps_scripts WHERE install = ?').bind (install).first();
+  if ((mine?.n || 0) + body.scripts.length > SCRIPTS_EACH) throw new Fail (429, 'This computer has sent enough scripts for now');
+  const today = await env.DB.prepare ('SELECT COUNT(*) AS n FROM ps_scripts WHERE at >= ?').bind (at.slice (0, 10)).first();
+  if ((today?.n || 0) >= SCRIPTS_A_DAY) throw new Fail (503, 'Too many scripts today');
+  const statements = [];
+  for (const s of body.scripts) {
+    if (!s || typeof s !== 'object' || typeof s.text !== 'string') continue;
+    const app = compatText (s.app, 80), text = s.text.replace (/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').trim().slice (0, SCRIPT_MAX);
+    if (!text) continue;
+    const hash = await crypto.subtle.digest ('SHA-256', new TextEncoder().encode (app.toLowerCase() + '\u0000' + text));
+    const key = [...new Uint8Array (hash)].map ((b) => b.toString (16).padStart (2, '0')).join ('').slice (0, 32);
+    statements.push (env.DB.prepare ('INSERT OR REPLACE INTO ps_scripts (install, key, app, text, count, appVersion, distro, at) VALUES (?,?,?,?,?,?,?,?)')
+      .bind (install, key, app, text, Math.min (Math.max (Math.trunc (Number (s.count)) || 1, 1), 9999), appVersion, distro, at));
+  }
+  if (statements.length) await env.DB.batch (statements);
+  return json ({ ok: true, kept: statements.length });
+}
+
+// For admins: each script once, with how many computers sent it.
+async function adminScripts (request, env) {
+  await needAdmin (request, env);
+  const since = new Date (Date.now() - SCRIPT_DAYS * 86400000).toISOString();
+  const rows = (await env.DB.prepare (
+    `SELECT key, app, text, COUNT(*) AS computers, SUM(count) AS runs, MAX(appVersion) AS appVersion, MAX(at) AS newest
+     FROM ps_scripts WHERE at >= ? GROUP BY key ORDER BY newest DESC LIMIT 300`).bind (since).all()).results || [];
+  return json ({ scripts: rows });
+}
+
 // What people said does not work, one line per answer, newest first: the admin
 // page's inbox. No computer's id and no address leaves here: only whether the
 // person asked for the mail and whether a log came with the answer.
@@ -1339,6 +1379,8 @@ const routes = [
   ['POST',   /^\/v1\/compat$/,                       (q, e) => compatReport (q, e)],
   ['GET',    /^\/v1\/compat$/,                       (q, e) => compatList (q, e)],
   ['POST',   /^\/v1\/compat\/vote$/,                 (q, e) => compatVote (q, e)],
+  ['POST',   /^\/v1\/scripts$/,                      (q, e) => psScripts (q, e)],
+  ['GET',    /^\/v1\/admin\/scripts$/,               (q, e) => adminScripts (q, e)],
   ['POST',   /^\/v1\/dev\/notify-fixed$/,           (q, e) => devNotifyFixed (q, e)],
   ['GET',    /^\/v1\/admin\/compat$/,                (q, e) => adminCompat (q, e)],
   ['GET',    /^\/v1\/admin\/compat\/logs$/,          (q, e) => adminCompatLogs (q, e)],

@@ -578,6 +578,29 @@ else console.log ('  (signing in by email is not set up here: skipped)');
     }
   }
 
+  // PowerShell scripts the app did not understand
+  {
+    const send = (id, scripts) => call ('POST', '/v1/scripts', { body: { id, v: '0.1.272', distro: 'fedora', scripts } });
+    const text = 'Get-Service x' + stamp + '\n\tSet-Service y\u0007';
+    r = await send (machine, [{ app: 'Vendor Hub.exe', text, count: 3 }, { app: 'C:\\x\\y.exe', text: 'z'.repeat (9000) }, { app: 'a.exe' }]);
+    ok (r.status === 200 && r.data.kept === 2, 'scripts are kept; one without text is not');
+    await send (machine, [{ app: 'Vendor Hub.exe', text, count: 4 }]);
+    r = await send (other, [{ app: 'vendor hub.exe', text, count: 1 }]);
+    ok (r.status === 200, 'another computer sends the same one');
+    r = await send ('f'.repeat (32), [{ app: 'a.exe', text: 'x' }]);
+    ok (r.status === 403, 'a computer that never checked in cannot send');
+    r = await send (machine, []);
+    ok (r.status === 400, 'an empty list is refused');
+    r = await call ('GET', '/v1/admin/scripts');
+    ok (r.status === 401 || r.status === 403, 'the scripts are not public');
+    if (admin.admin) {
+      r = await call ('GET', '/v1/admin/scripts', { token: admin.token });
+      const s = r.data.scripts?.find ((x) => x.text.includes ('x' + stamp));
+      ok (s && s.computers === 2 && s.runs === 5 && s.text.includes ('\n\tSet') && !s.text.includes ('\u0007') && !('install' in s), 'an admin reads each once, with how many computers sent it');
+      ok (r.data.scripts.every ((x) => x.text.length <= 8000 && !x.app.includes ('\\')), 'a long one is cut and a path is not a name');
+    }
+  }
+
   // The log with a "crashes" answer
   {
     const say = (body) => call ('POST', '/v1/compat/vote', { body: { id: machine, v: '0.1.238', distro: 'fedora', format: 'VST3', name: 'Log Test Synth', verdict: 'broken', ...body } });
