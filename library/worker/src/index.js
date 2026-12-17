@@ -981,8 +981,11 @@ async function countInstall (env, app, q) {
   if ((today?.n || 0) >= CHECKINS_A_DAY) return false;
   // StageRig's rows keep the hash they always had; another app's has its name in it.
   const install = (await keyed (env, (app === 'stagerig' ? 'install:' : app + ':install:') + id)).slice (0, 32);
-  await env.DB.prepare ('INSERT OR REPLACE INTO checkins (install, day, version, distro, app) VALUES (?,?,?,?,?)')
-    .bind (install, day, version, distro, app).run();
+  // StageRig's own sound packs installed there, by id; none sent (an older StageRig): not known.
+  const sent = q.get ('packs');
+  const packs = sent === null ? null : ',' + [...new Set (sent.split (',').filter ((p) => /^[a-z0-9-]{1,32}$/.test (p)))].slice (0, 30).join (',') + ',';
+  await env.DB.prepare ('INSERT OR REPLACE INTO checkins (install, day, version, distro, app, packs) VALUES (?,?,?,?,?,?)')
+    .bind (install, day, version, distro, app, packs === ',,' ? '' : packs).run();
   return true;
 }
 
@@ -1493,8 +1496,16 @@ async function adminPlayers (request, env) {
   const count = async (days) => (await env.DB.prepare ('SELECT COUNT(DISTINCT install) AS n FROM checkins WHERE app = ? AND day >= ?').bind (app, since (days)).first())?.n || 0;
   const by = async (column) => (await env.DB.prepare (`SELECT ${column} AS name, COUNT(DISTINCT install) AS n FROM checkins WHERE app = ? AND day >= ? GROUP BY ${column} ORDER BY n DESC LIMIT 20`).bind (app, since (30)).all()).results;
   const days = (await env.DB.prepare ('SELECT day, COUNT(*) AS n FROM checkins WHERE app = ? AND day >= ? GROUP BY day ORDER BY day').bind (app, since (30)).all()).results;
+  // The sound packs, from each computer's newest check-in in 30 days that said which it has.
+  const said = (await env.DB.prepare (`SELECT packs FROM checkins c WHERE app = ? AND day >= ? AND packs IS NOT NULL
+      AND day = (SELECT MAX(day) FROM checkins d WHERE d.install = c.install AND d.app = c.app AND d.day >= ? AND d.packs IS NOT NULL)`)
+    .bind (app, since (29), since (29)).all()).results;
+  const tally = {};
+  for (const r of said) for (const p of r.packs.split (',').filter (Boolean)) tally[p] = (tally[p] || 0) + 1;
+  const packs = { told: said.length, none: said.filter ((r) => !r.packs).length,
+                  by: Object.entries (tally).map (([name, n]) => ({ name, n })).sort ((a, b) => b.n - a.n || a.name.localeCompare (b.name)) };
   return json ({ app, today: await count (0), week: await count (6), month: await count (29), ever: await count (36500),
-                 versions: await by ('version'), distros: await by ('distro'), days });
+                 versions: await by ('version'), distros: await by ('distro'), days, packs });
 }
 
 // ---- The routes -----------------------------------------------------------------

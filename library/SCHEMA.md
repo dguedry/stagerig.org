@@ -277,7 +277,7 @@ set, else StageRig's.
 
 `sounds`, `stars`, `notes` (id, sound_id, uid, name, text, reply_to, created_at), `reports`, `admins`, `banned`, `recipes`, `recipe_votes`,
 `email_users` (uid, name), `email_logins` (a code asked for, kept a day at most),
-`checkins` (install hash, day, version, distro), `library_state` (small facts: the newest release, a mail pause)
+`checkins` (install hash, day, version, distro, the StageRig Sounds packs installed: `,pianos,orchestra,`, empty for none, NULL when not said), `library_state` (small facts: the newest release, a mail pause)
 -- the fields above, in snake_case. `sounds.plugins` is the JSON array as
 text; `recipes.settings` and `recipes.env` likewise. A report has either a
 `sound_id` or a `recipe_id`; one on a note has the note's `sound_id` and a `note_id`.

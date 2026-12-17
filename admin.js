@@ -214,6 +214,13 @@ function render() {
     : `${c.today} today, ${c.week} this week, ${c.month} in 30 days, ${c.ever} ever. `
       + (c.versions?.length ? `Versions: ${top(c.versions)}. ` : '') + (c.distros?.length ? `Distributions: ${top(c.distros)}.` : '');
   $('players').textContent = counted(data.players);
+  const packs = data.players?.packs;
+  const packName = (id) => id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, ' ');
+  $('packs').textContent = !packs ? 'The count is not available.'
+    : !packs.told ? 'No StageRig has said yet (only the versions from 0.1.182 on say which packs they have).'
+    : `Of ${plural(packs.told, 'computer')} that said in 30 days: `
+      + (packs.by.length ? packs.by.map((p) => `${packName(p.name)} ${p.n}`).join(', ') : 'none has a pack')
+      + (packs.none ? `; ${packs.none} with none.` : '.');
   $('vstenv-installs').textContent = counted(data.vstenv);
   $('sharing').textContent = !data.compat ? 'The report is not available.'
     : `${plural(data.compat.computers, 'computer')} shared or answered, ${plural(plugins.length, 'plugin')} and apps.`;

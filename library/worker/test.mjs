@@ -518,7 +518,7 @@ else console.log ('  (signing in by email is not set up here: skipped)');
   const machine = (stamp.toString (16) + '0'.repeat (32)).slice (0, 32);
   r = await call ('GET', `/v1/latest?v=0.1.114&id=${machine}&os=linux&distro=ubuntu`);
   ok (r.status === 200 && /^[0-9]/.test (r.data.version || '') && /^https:\/\/github\.com\//.test (r.data.url || ''), 'the update check answers with the newest version and where to get it');
-  await call ('GET', `/v1/latest?v=0.1.115&id=${machine}&os=linux&distro=ubuntu`);
+  await call ('GET', `/v1/latest?v=0.1.115&id=${machine}&os=linux&distro=ubuntu&packs=pianos,orchestra,Bad!,pianos`);
   r = await call ('GET', '/v1/latest?v=0.1.114&id=not-a-number&distro=x');
   ok (r.status === 200 && r.data.version, 'a check that is not what StageRig sends is answered, and not counted');
   r = await call ('GET', '/v1/latest');
@@ -531,6 +531,8 @@ else console.log ('  (signing in by email is not set up here: skipped)');
     const ubuntu = r.data.distros?.find ((d) => d.name === 'ubuntu');
     ok (r.status === 200 && r.data.today >= 1 && r.data.month >= r.data.today && ubuntu && ubuntu.n >= 1, 'an admin sees the players, today and over the month, by distribution');
     ok (r.data.versions?.some ((v) => v.name === '0.1.115') && !r.data.versions?.some ((v) => v.name === 'x'), 'a computer checking twice in a day counts once, at its newest version');
+    const pack = (name) => r.data.packs?.by?.find ((p) => p.name === name)?.n || 0;
+    ok (r.data.packs?.told >= 1 && pack ('pianos') >= 1 && pack ('orchestra') >= 1 && !pack ('Bad!'), 'the packs a computer has are counted, once each, and nothing that is not a pack id');
   }
 
   // VST Environment's count: the same table, apart by app
