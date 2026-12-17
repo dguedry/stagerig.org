@@ -7,8 +7,18 @@ const KINDS = ['Pianos & Keys', 'Organs', 'Guitars', 'Bass', 'Strings', 'Woodwin
                'Brass', 'Mallets & Bells', 'Drums & Percussion', 'Synths', 'Voices', 'Other'];
 // A set of effects kept as it was set (a .stagerig-effects file) is shared beside the sounds: same table, `what` = 'effects'.
 const EFFECT_KINDS = ['EQ and tone', 'Dynamics', 'Reverb and delay', 'Chorus and movement', 'Guitar and bass', 'Vocal', 'Other'];
-const kindsOf = (what) => what === 'effects' ? EFFECT_KINDS : KINDS;
-const extOf = (what) => what === 'effects' ? '.stagerig-effects' : '.stagerig-sound';
+// A song (the song.json of a .stagerig-song: its sounds, parts, tempo, key) is in the table too, `what` = 'song'; its charts are files of their own.
+const SONG_KINDS = ['Pop', 'Rock', 'Soul and funk', 'Blues', 'Jazz', 'Country and folk', 'Gospel and worship', 'Latin', 'Electronic', 'Classical', 'Stage and screen', 'Other'];
+const kindsOf = (what) => what === 'effects' ? EFFECT_KINDS : what === 'song' ? SONG_KINDS : KINDS;
+const extOf = (what) => what === 'effects' ? '.stagerig-effects' : what === 'song' ? '.json' : '.stagerig-sound';
+const MAX_SONG = 4 * 1024 * 1024;    // every sound of it, as text
+const MAX_CHART = 10 * 1024 * 1024, MAX_CHARTS = 12, MAX_ALL_CHARTS = 25 * 1024 * 1024;
+// The charts a stand shows (StageRig's isChartFile), and what each is served as. What a browser could run a script from is a download.
+const CHART_TYPES = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+                      txt: 'text/plain; charset=utf-8', cho: 'text/plain; charset=utf-8', crd: 'text/plain; charset=utf-8',
+                      chordpro: 'text/plain; charset=utf-8', chopro: 'text/plain; charset=utf-8',
+                      musicxml: 'application/octet-stream', mxl: 'application/octet-stream', xml: 'application/octet-stream',
+                      gp: 'application/octet-stream', gpx: 'application/octet-stream', gp5: 'application/octet-stream', gp4: 'application/octet-stream', gp3: 'application/octet-stream' };
 const MAX_FILE = 1024 * 1024;        // a sound is a few KB; a megabyte is a plugin state gone wrong
 const SHARES_A_DAY = 30;
 // vstenv's recipes: a knob is a short word, a value a short word. The fixed
@@ -233,6 +243,7 @@ function soundOut (row, { admin = false, session = null, starred = new Set(), } 
               size: row.size, uploaderName: row.uploader_name, licence: row.licence, stagerigVersion: row.stagerig_version,
               createdAt: row.created_at, downloads: row.downloads, stars: row.stars, notes: row.notes || 0, what: row.what || 'sound' };
   if (row.updated_at) s.updatedAt = row.updated_at;
+  if (s.what === 'song') { s.artist = row.artist || ''; s.song = JSON.parse (row.song || '{}'); s.charts = JSON.parse (row.charts || '[]'); }
   if (admin) { s.hidden = !!row.hidden; s.uploaderUid = row.uploader_uid; }   // to ban a sharer from their sound
   if (session) { s.starred = starred.has (row.id); s.mine = row.uploader_uid === session.uid; }
   return s;
@@ -241,12 +252,13 @@ function soundOut (row, { admin = false, session = null, starred = new Set(), } 
 async function listSounds (request, env) {
   const session = await sessionOf (request, env);
   const admin = session ? await isAdmin (env, session.uid) : false;
-  /* ?what=effects lists the sets of effects, ?what=all both; without it the sounds
-     alone, which is all a StageRig from before effects were shared can open. */
+  /* ?what=effects lists the sets of effects, ?what=song the songs, ?what=all sounds
+     and effects (as it was before songs), ?what=everything the lot; without it the
+     sounds alone, which is all a StageRig from before effects were shared can open. */
   const asked = new URL (request.url).searchParams.get ('what') || 'sound';
-  const where = [ ...(admin ? [] : ['hidden = 0']), ...(asked === 'all' ? [] : ['what = ?']) ];
+  const where = [ ...(admin ? [] : ['hidden = 0']), ...(asked === 'everything' ? [] : [asked === 'all' ? "what <> 'song'" : 'what = ?']) ];
   const q = env.DB.prepare (`SELECT * FROM sounds ${where.length ? 'WHERE ' + where.join (' AND ') : ''} ORDER BY created_at DESC LIMIT 1000`);
-  const rows = (await (asked === 'all' ? q : q.bind (asked === 'effects' ? 'effects' : 'sound')).all()).results;
+  const rows = (await (asked === 'all' || asked === 'everything' ? q : q.bind (['effects', 'song'].includes (asked) ? asked : 'sound')).all()).results;
   let starred = new Set();
   if (session)
     starred = new Set ((await env.DB.prepare ('SELECT sound_id FROM stars WHERE uid = ?').bind (session.uid).all()).results.map ((r) => r.sound_id));
@@ -254,15 +266,40 @@ async function listSounds (request, env) {
 }
 
 async function getFile (request, env, id) {
-  const row = await env.DB.prepare ('SELECT name, hidden, what FROM sounds WHERE id = ?').bind (id).first();
+  const row = await env.DB.prepare ('SELECT name, hidden, what, charts FROM sounds WHERE id = ?').bind (id).first();
   if (!row || row.hidden) throw new Fail (404, 'There is no such sound');
   const obj = await env.FILES.get (`sounds/${id}.stagerig-sound`);
   if (!obj) throw new Fail (404, 'The sound\'s file is missing');
   await env.DB.prepare ('UPDATE sounds SET downloads = downloads + 1 WHERE id = ?').bind (id).run();
   const filename = row.name.replace (/[^\w .,'&()+-]/g, '_').slice (0, 80) + extOf (row.what);
-  return new Response (scrubFile (await obj.text()), { headers: { 'Content-Type': 'application/json; charset=utf-8',
+  let file = scrubFile (await obj.text());
+  if (row.what === 'song') file = withCharts (file, JSON.parse (row.charts || '[]'));
+  return new Response (file, { headers: { 'Content-Type': 'application/json; charset=utf-8',
                                                'Content-Disposition': `attachment; filename="${filename}"`,
                                                'Cache-Control': 'no-store' } });
+}
+
+/* A song's file names its charts; it goes out naming the ones the library has,
+   so one that was left out, or taken down, is not looked for. */
+function withCharts (file, charts) {
+  const v = JSON.parse (file);
+  if (!v.song || !Array.isArray (v.song.charts)) return file;
+  const have = new Set (charts.map ((c) => c.name));
+  v.song.charts = v.song.charts.filter ((c) => c && have.has (c.file));
+  return JSON.stringify (v);
+}
+
+/* What the list says of a song, read from the song itself: its tempo and key,
+   its parts by name, and the sounds each keyboard plays. */
+function songFacts (file) {
+  const word = (v, n = 80) => typeof v === 'string' ? v.trim().slice (0, n) : '';
+  const s = file.song || {};
+  const facts = { keyboards: file.keyboards.slice (0, 16).map ((k) => ({ name: word (k && k.name) || 'Keyboard',
+                                sounds: (Array.isArray (k && k.sounds) ? k.sounds : []).slice (0, 32).map ((p) => word (p && p.name)).filter (Boolean) })),
+                  parts: (Array.isArray (s.markers) ? s.markers : []).slice (0, 64).map ((m) => word (m && m.name, 40)).filter (Boolean) };
+  if (Number.isFinite (s.tempoBpm) && s.tempoBpm > 0 && s.tempoBpm < 1000) facts.tempo = Math.round (s.tempoBpm * 10) / 10;
+  if (Number.isInteger (s.key) && s.key >= 0 && s.key < 12) { facts.key = s.key; facts.keyMode = Number.isInteger (s.keyMode) && s.keyMode >= 0 && s.keyMode < 64 ? s.keyMode : 0; }
+  return facts;
 }
 
 // What a share (POST) and a replacement (PUT) both send: checked, and the file as bytes.
@@ -274,22 +311,27 @@ async function soundIn (request) {
   const plugins = pluginsOf (body.plugins);
   const version = str (body.stagerigVersion, 40, 'The StageRig version');
   if (typeof body.file !== 'string' || !body.file) throw new Fail (400, 'The sound file is missing');
-  if (utf8.encode (body.file).length > MAX_FILE) throw new Fail (413, 'This sound is too big to share (over 1 MB)');
+  const length = utf8.encode (body.file).length;
+  if (length > MAX_SONG) throw new Fail (413, 'This is too big to share');
   const bytes = utf8.encode (scrubFile (body.file));     // no home folder is kept, whatever sent it
   let parsed;
   try { parsed = JSON.parse (body.file); } catch { throw new Fail (400, 'The sound file is not a StageRig sound'); }
   // What it is is read from the file itself: a sound, or a set of effects
   const what = parsed && parsed.stagerigEffects === 1 && Array.isArray (parsed.effects) && parsed.effects.length ? 'effects'
-             : parsed && parsed.stagerigSound === 1 && parsed.program ? 'sound' : null;
-  if (!what) throw new Fail (400, 'The file is not a StageRig sound or set of effects');
-  if (!kindsOf (what).includes (kind)) throw new Fail (400, what === 'effects' ? 'The kind must be one of StageRig\'s kinds of effects' : 'The kind must be one of StageRig\'s kinds of sound');
-  return { name, kind, about, plugins, version, bytes, what };
+             : parsed && parsed.stagerigSound === 1 && parsed.program ? 'sound'
+             : parsed && parsed.stagerigSong === 1 && parsed.song && Array.isArray (parsed.keyboards) && parsed.keyboards.length ? 'song' : null;
+  if (what !== 'song' && length > MAX_FILE) throw new Fail (413, 'This sound is too big to share (over 1 MB)');
+  if (!what) throw new Fail (400, 'The file is not a StageRig sound, set of effects or song');
+  if (!kindsOf (what).includes (kind)) throw new Fail (400, what === 'song' ? 'The kind must be one of the library\'s kinds of song' : what === 'effects' ? 'The kind must be one of StageRig\'s kinds of effects' : 'The kind must be one of StageRig\'s kinds of sound');
+  const artist = what === 'song' ? str (body.artist, 80, 'Who the song is by') : '';
+  const song = what === 'song' ? JSON.stringify (songFacts (JSON.parse (text (bytes)))) : '';
+  return { name, kind, about, plugins, version, bytes, what, artist, song };
 }
 
 async function shareSound (request, env) {
   const session = await needSession (request, env);
   if (await isBanned (env, session.uid)) throw new Fail (403, 'This account cannot share');
-  const { name, kind, about, plugins, version, bytes, what } = await soundIn (request);
+  const { name, kind, about, plugins, version, bytes, what, artist, song } = await soundIn (request);
 
   const since = new Date (Date.now() - 86400000).toISOString();
   const today = await env.DB.prepare ('SELECT COUNT(*) AS n FROM sounds WHERE uploader_uid = ? AND created_at > ?').bind (session.uid, since).first();
@@ -297,8 +339,8 @@ async function shareSound (request, env) {
 
   const id = randomId();
   await env.FILES.put (`sounds/${id}.stagerig-sound`, bytes, { httpMetadata: { contentType: 'application/json' } });
-  await env.DB.prepare ('INSERT INTO sounds (id, name, kind, about, plugins, size, uploader_uid, uploader_name, stagerig_version, created_at, what) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
-    .bind (id, name, kind, about, JSON.stringify (plugins), bytes.length, session.uid, session.name, version, now(), what).run();
+  await env.DB.prepare ('INSERT INTO sounds (id, name, kind, about, plugins, size, uploader_uid, uploader_name, stagerig_version, created_at, what, artist, song) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind (id, name, kind, about, JSON.stringify (plugins), bytes.length, session.uid, session.name, version, now(), what, artist, song).run();
   return json ({ id }, 201);
 }
 
@@ -311,11 +353,12 @@ async function replaceSound (request, env, id) {
   if (!row) throw new Fail (404, 'There is no such sound');
   if (row.uploader_uid !== session.uid) throw new Fail (403, 'Only whoever shared it can replace it');
   if (await isBanned (env, session.uid)) throw new Fail (403, 'This account cannot share');
-  const { name, kind, about, plugins, version, bytes, what } = await soundIn (request);
-  if (what !== (row.what || 'sound')) throw new Fail (400, 'A sound is replaced by a sound, and a set of effects by a set of effects');
+  const { name, kind, about, plugins, version, bytes, what, artist, song } = await soundIn (request);
+  if (what !== (row.what || 'sound')) throw new Fail (400, 'A sound is replaced by a sound, a set of effects by a set of effects, and a song by a song');
   await env.FILES.put (`sounds/${id}.stagerig-sound`, bytes, { httpMetadata: { contentType: 'application/json' } });
-  await env.DB.prepare ('UPDATE sounds SET name = ?, kind = ?, about = ?, plugins = ?, size = ?, stagerig_version = ?, updated_at = ? WHERE id = ?')
-    .bind (name, kind, about, JSON.stringify (plugins), bytes.length, version, now(), id).run();
+  await env.DB.prepare ('UPDATE sounds SET name = ?, kind = ?, about = ?, plugins = ?, size = ?, stagerig_version = ?, updated_at = ?, artist = ?, song = ? WHERE id = ?')
+    .bind (name, kind, about, JSON.stringify (plugins), bytes.length, version, now(), artist, song, id).run();
+  if (what === 'song') await dropCharts (env, id, () => true);       // the newer version's charts follow
   return json ({ ok: true });
 }
 
@@ -331,6 +374,7 @@ async function editSound (request, env, id) {
   if (body.name !== undefined) { sets.push ('name = ?'); args.push (str (body.name, 60, 'The name', { required: true })); }
   if (body.kind !== undefined) { const k = str (body.kind, 40, 'The kind', { required: true }); if (!kindsOf (row.what).includes (k)) throw new Fail (400, 'The kind must be one of StageRig\'s kinds'); sets.push ('kind = ?'); args.push (k); }
   if (body.about !== undefined) { sets.push ('about = ?'); args.push (str (body.about, 300, 'The sentence about it')); }
+  if (body.artist !== undefined && row.what === 'song') { sets.push ('artist = ?'); args.push (str (body.artist, 80, 'Who the song is by')); }
   if (body.hidden !== undefined) { if (!admin) throw new Fail (403, 'Only the library\'s keepers can hide a sound'); sets.push ('hidden = ?'); args.push (body.hidden ? 1 : 0); }
   if (!sets.length) throw new Fail (400, 'Nothing to change');
   await env.DB.prepare (`UPDATE sounds SET ${sets.join (', ')} WHERE id = ?`).bind (...args, id).run();
@@ -342,11 +386,76 @@ async function deleteSound (request, env, id) {
   const row = await env.DB.prepare ('SELECT uploader_uid FROM sounds WHERE id = ?').bind (id).first();
   if (!row) throw new Fail (404, 'There is no such sound');
   if (row.uploader_uid !== session.uid && !(await isAdmin (env, session.uid))) throw new Fail (403, 'Only whoever shared it can remove it');
+  await dropCharts (env, id, () => true);
   await env.FILES.delete (`sounds/${id}.stagerig-sound`);
   await env.DB.batch ([ env.DB.prepare ('DELETE FROM sounds WHERE id = ?').bind (id),
                         env.DB.prepare ('DELETE FROM stars WHERE sound_id = ?').bind (id),
                         env.DB.prepare ('DELETE FROM notes WHERE sound_id = ?').bind (id),
                         env.DB.prepare ('DELETE FROM reports WHERE sound_id = ?').bind (id) ]);
+  return json ({ ok: true });
+}
+
+// ---- A song's charts ------------------------------------------------------------------
+// Each is sent and kept as a file of its own, after the song is in, by whoever
+// shared it. Its sharer or an admin can take one down; the song stays.
+
+async function chartsOf (env, id) {
+  const row = await env.DB.prepare ('SELECT uploader_uid, hidden, what, charts FROM sounds WHERE id = ?').bind (id).first();
+  if (!row || row.what !== 'song') throw new Fail (404, 'There is no such song');
+  return { ...row, charts: JSON.parse (row.charts || '[]') };
+}
+
+async function dropCharts (env, id, which) {
+  const row = await env.DB.prepare ('SELECT charts FROM sounds WHERE id = ?').bind (id).first();
+  const charts = JSON.parse ((row && row.charts) || '[]');
+  const gone = charts.filter (which);
+  if (!gone.length) return 0;
+  await env.DB.prepare ('UPDATE sounds SET charts = ? WHERE id = ?').bind (JSON.stringify (charts.filter ((c) => !gone.includes (c))), id).run();
+  await env.FILES.delete (gone.map ((c) => `charts/${id}/${c.id}`));
+  return gone.length;
+}
+
+async function addChart (request, env, id) {
+  const session = await needSession (request, env);
+  const row = await chartsOf (env, id);
+  if (row.uploader_uid !== session.uid) throw new Fail (403, 'Only whoever shared the song can add its charts');
+  if (await isBanned (env, session.uid)) throw new Fail (403, 'This account cannot share');
+  const q = new URL (request.url).searchParams;
+  const name = q.get ('name') || '';
+  const title = str (q.get ('title') || '', 200, 'The chart\'s title');
+  // A name alone, of a kind a stand shows: StageRig writes it into its charts folder
+  if (!name || name.length > 200 || name.startsWith ('.') || /[\/\\\u0000-\u001f\u007f]/.test (name)) throw new Fail (400, 'That chart\'s name cannot be used');
+  const type = CHART_TYPES[(/\.([a-z0-9]+)$/i.exec (name) || ['', ''])[1].toLowerCase()];
+  if (!type) throw new Fail (400, 'That is not a kind of chart StageRig shows');
+  if (Number (request.headers.get ('Content-Length') || 0) > MAX_CHART) throw new Fail (413, `"${name}" is too big to share (over 10 MB)`);
+  const bytes = new Uint8Array (await request.arrayBuffer());
+  if (!bytes.length) throw new Fail (400, `"${name}" is empty`);
+  if (bytes.length > MAX_CHART) throw new Fail (413, `"${name}" is too big to share (over 10 MB)`);
+  const others = row.charts.filter ((c) => c.name !== name);
+  if (others.length >= MAX_CHARTS) throw new Fail (400, `A song takes ${MAX_CHARTS} charts at most`);
+  if (others.reduce ((n, c) => n + c.size, bytes.length) > MAX_ALL_CHARTS) throw new Fail (413, 'The song\'s charts are too big to share together (over 25 MB)');
+  const chart = { id: randomId (10), name, title, size: bytes.length };
+  await env.FILES.put (`charts/${id}/${chart.id}`, bytes, { httpMetadata: { contentType: type } });
+  await dropCharts (env, id, (c) => c.name === name);
+  await env.DB.prepare ('UPDATE sounds SET charts = ? WHERE id = ?').bind (JSON.stringify ([ ...others, chart ]), id).run();
+  return json (chart, 201);
+}
+
+async function getChart (request, env, id, chartId) {
+  const row = await chartsOf (env, id);
+  const chart = row.charts.find ((c) => c.id === chartId);
+  const obj = chart && !row.hidden ? await env.FILES.get (`charts/${id}/${chartId}`) : null;
+  if (!obj) throw new Fail (404, 'There is no such chart');
+  const type = CHART_TYPES[(/\.([a-z0-9]+)$/i.exec (chart.name) || ['', ''])[1].toLowerCase()] || 'application/octet-stream';
+  return new Response (obj.body, { headers: { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
+    'Content-Disposition': `${type === 'application/octet-stream' ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent (chart.name).replace (/['()*]/g, (c) => '%' + c.charCodeAt (0).toString (16))}` } });
+}
+
+async function deleteChart (request, env, id, chartId) {
+  const session = await needSession (request, env);
+  const row = await chartsOf (env, id);
+  if (row.uploader_uid !== session.uid && !(await isAdmin (env, session.uid))) throw new Fail (403, 'Only whoever shared it can remove it');
+  if (!(await dropCharts (env, id, (c) => c.id === chartId))) throw new Fail (404, 'There is no such chart');
   return json ({ ok: true });
 }
 
@@ -1397,6 +1506,9 @@ const routes = [
   ['PUT',    /^\/v1\/sounds\/([A-Za-z0-9]+)$/,       (q, e, m) => replaceSound (q, e, m[1])],
   ['PATCH',  /^\/v1\/sounds\/([A-Za-z0-9]+)$/,       (q, e, m) => editSound (q, e, m[1])],
   ['DELETE', /^\/v1\/sounds\/([A-Za-z0-9]+)$/,       (q, e, m) => deleteSound (q, e, m[1])],
+  ['POST',   /^\/v1\/sounds\/([A-Za-z0-9]+)\/charts$/, (q, e, m) => addChart (q, e, m[1])],
+  ['GET',    /^\/v1\/sounds\/([A-Za-z0-9]+)\/charts\/([A-Za-z0-9]+)$/, (q, e, m) => getChart (q, e, m[1], m[2])],
+  ['DELETE', /^\/v1\/sounds\/([A-Za-z0-9]+)\/charts\/([A-Za-z0-9]+)$/, (q, e, m) => deleteChart (q, e, m[1], m[2])],
   ['PUT',    /^\/v1\/sounds\/([A-Za-z0-9]+)\/star$/, (q, e, m) => star (q, e, m[1], true)],
   ['DELETE', /^\/v1\/sounds\/([A-Za-z0-9]+)\/star$/, (q, e, m) => star (q, e, m[1], false)],
   ['POST',   /^\/v1\/sounds\/([A-Za-z0-9]+)\/report$/, (q, e, m) => report (q, e, m[1])],

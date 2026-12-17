@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>StageRig library: sounds the players share, and recipes for Windows plugins</title>
-<meta name="description" content="Ready sounds for StageRig, shared by the people who play it, and VST Environment's recipes: the settings that made a Windows plugin work on Linux, with a star from everyone it worked for.">
+<title>StageRig library: sounds and songs the players share, and recipes for Windows plugins</title>
+<meta name="description" content="Ready sounds and whole songs for StageRig, shared by the people who play it, and VST Environment's recipes: the settings that made a Windows plugin work on Linux, with a star from everyone it worked for.">
 <link rel="canonical" href="https://stagerig.org/library.html">
 <meta property="og:title" content="StageRig library: sounds the players share">
 <meta property="og:description" content="Ready sounds for StageRig, shared by the people who play it. Free to use for anything.">
@@ -17,7 +17,7 @@
 <link rel="apple-touch-icon" href="assets/img/icon-256.png">
 <link rel="preload" href="assets/fonts/montserrat.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css?v=7">
-<link rel="stylesheet" href="library.css?v=11">
+<link rel="stylesheet" href="library.css?v=13">
 </head>
 <body>
 
@@ -48,12 +48,14 @@
 
   <div class="intro" id="sounds-intro">
     <p class="eyebrow">StageRig</p>
-    <h2>Sounds and effects the players share</h2>
-    <p class="lede">These are whole sounds and sets of effects that people who
+    <h2>Sounds, effects and songs the players share</h2>
+    <p class="lede">These are whole sounds, sets of effects and songs that people who
       play StageRig built on their own rigs and shared. A sound is a StageRig
       program in one small file: its instruments, effects, splits and levels.
       A set of effects is a chain kept as it was set, with its own knobs, to
-      put on any sound or on the main output.</p>
+      put on any sound or on the main output. A song is everything it takes to
+      play one: the sounds on each keyboard, its parts, tempo and key, and its
+      charts.</p>
     <p class="lede">Many are built from the free instruments and plugins in
       <a href="https://github.com/dguedry/stagerig-sounds">StageRig Sounds</a>,
       so they play as soon as that is installed. Some use Linux plugins of
@@ -86,7 +88,7 @@
       <button class="button small" type="button" id="email-button" hidden>Sign in with email</button>
       <span class="soon" id="soon" hidden>Signing in to share and star opens soon.</span>
       <span class="who" id="who" hidden></span>
-      <button class="button primary small" type="button" id="share-button" hidden>Share a sound or effects</button>
+      <button class="button primary small" type="button" id="share-button" hidden>Share something</button>
       <button class="button small" type="button" id="sign-out" hidden>Sign out</button>
     </div>
   </div>
@@ -148,7 +150,10 @@
     knobs: get it inside StageRig, under <b>+ Add effect &#9656; Ready effects &#9656;
     Community library…</b>, or download it here and open it with <b>Open an effects
     file…</b> in the same menu. It goes on an instrument, a sound, an input, a send
-    or an output.</p>
+    or an output. A card marked <b>Song</b> opens from the songs panel, with
+    <b>Share… &#9656; Open a song file…</b>, or get it there under <b>Share… &#9656; Find songs in
+    the community library…</b>. StageRig asks which of your keyboards plays what;
+    with one keyboard you can split it, play one part, or take turns.</p>
 
   <section class="share-panel" id="share-panel" hidden aria-labelledby="share-title">
     <div>
@@ -156,7 +161,8 @@
       <p id="share-help">Save a sound as a ready sound in StageRig (<b>+ Add instrument &#9656; Ready sound &#9656;
         Save this sound as a ready sound…</b>), then choose that file here. It lands in <b>My sounds</b>,
         beside StageRig's settings. A set of effects is kept with <b>+ Add effect &#9656;
-        Ready effects &#9656; Keep these effects…</b> and lands in <b>My effects</b>.</p>
+        Ready effects &#9656; Keep these effects…</b> and lands in <b>My effects</b>.
+        A song is saved from the songs panel, with <b>Share… &#9656; Save as a file to send…</b></p>
       <p>What you share is placed in the public domain: anyone may use it,
         change it and pass it on, for anything, without asking. Share only
         sounds you made yourself. A plugin's saved settings are yours to share;
@@ -166,12 +172,16 @@
     <form id="share-form" class="share-form" novalidate>
       <label class="file-field" id="file-field">
         <span id="file-label">Sound file</span>
-        <input type="file" id="file" accept=".stagerig-sound,.stagerig-effects,application/json">
+        <input type="file" id="file" accept=".stagerig-sound,.stagerig-effects,.stagerig-song,application/json">
         <span class="file-name" id="file-name">Choose a .stagerig-sound or .stagerig-effects file…</span>
       </label>
       <label>
         <span>Name <small id="name-count"></small></span>
         <input type="text" id="name" maxlength="60" required placeholder="As StageRig's menu will list it">
+      </label>
+      <label id="artist-field" hidden>
+        <span>Who it is by</span>
+        <input type="text" id="artist" maxlength="80" placeholder="The artist players will look for">
       </label>
       <label>
         <span>Kind</span>
@@ -182,9 +192,13 @@
         <textarea id="about" maxlength="300" rows="2" placeholder="What it is for, or what makes it good"></textarea>
       </label>
       <p class="plugins-line" id="plugins-line"></p>
+      <label class="check" id="charts-field" hidden>
+        <input type="checkbox" id="charts" checked>
+        <span id="charts-words">Share its charts too</span>
+      </label>
       <label class="check" id="licence-field">
         <input type="checkbox" id="licence" required>
-        <span>I made this and I place it in the public domain (CC0)</span>
+        <span id="licence-words">I made this and I place it in the public domain (CC0)</span>
       </label>
       <p class="form-error" id="form-error" role="alert" hidden></p>
       <p class="form-actions">
@@ -202,6 +216,6 @@
   <noscript><p>Free software under the GPL-3.0. <a href="works.html">Which Windows plugins work</a> · <a href="library.html">Sounds players share</a></p></noscript>
 </footer>
 
-<script type="module" src="library.js?v=12"></script>
+<script type="module" src="library.js?v=13"></script>
 </body>
 </html>

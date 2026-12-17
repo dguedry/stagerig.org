@@ -2,6 +2,8 @@
 // in library/SCHEMA.md and to nothing else: plain fetch, no framework. The
 // one outside script is Google's sign-in button.
 
+import { makeZip, openZip } from './songfile.js?v=1';
+
 // ---- Where the library is -----------------------------------------------------------
 
 // The Worker's address. Opened from localhost or 127.0.0.1, or with ?dev in
@@ -27,7 +29,19 @@ const KINDS = ['Pianos & Keys', 'Organs', 'Guitars', 'Bass', 'Strings', 'Woodwin
 // A set of effects kept as it was set (a .stagerig-effects file) is shared beside the sounds; each entry says its `what`.
 const EFFECT_KINDS = ['EQ and tone', 'Dynamics', 'Reverb and delay', 'Chorus and movement', 'Guitar and bass', 'Vocal', 'Other'];
 const isEffects = (s) => !!s && s.what === 'effects';
-const kindsFor = (effects) => effects ? EFFECT_KINDS : KINDS;
+// A song (a .stagerig-song file): its sounds, parts, tempo, key and charts.
+const SONG_KINDS = ['Pop', 'Rock', 'Soul and funk', 'Blues', 'Jazz', 'Country and folk', 'Gospel and worship', 'Latin', 'Electronic', 'Classical', 'Stage and screen', 'Other'];
+const isSong = (s) => !!s && s.what === 'song';
+const whatOf = (s) => isSong(s) ? 'song' : isEffects(s) ? 'effects' : 'sound';
+const kindsFor = (what) => what === 'song' ? SONG_KINDS : what === 'effects' ? EFFECT_KINDS : KINDS;
+const oneOf = (what) => what === 'song' ? 'song' : what === 'effects' ? 'set of effects' : 'sound';
+const EXTENSIONS = { sound: '.stagerig-sound', effects: '.stagerig-effects', song: '.stagerig-song' };
+// StageRig's names for a song's key: MidiFx::noteNames and scaleModes
+const NOTES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+const SCALES = ['major', 'minor', 'harmonic minor', 'Dorian', 'Mixolydian', 'Lydian', 'Phrygian', 'major pentatonic', 'minor pentatonic', 'blues', 'whole tone', 'melodic minor', 'Locrian'];
+const MAX_SONG = 4 * 1024 * 1024, MAX_SONG_FILE = 40 * 1024 * 1024;
+// What a browser shows by itself; the rest (written music, Guitar Pro tabs) is for StageRig's stand
+const opensHere = (name) => /\.(pdf|png|jpe?g|gif|webp|txt|cho|crd|chordpro|chopro)$/i.test(name);
 
 const MAX_FILE = 1024 * 1024;       // a sound is a few KB; a megabyte is a plugin state gone wrong
 
@@ -97,7 +111,7 @@ function plural(n, word) {
 // A file name a browser will save: the sound's name with the risky characters out.
 function fileNameFor(sound) {
   const clean = sound.name.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'sound';
-  return `${clean}${isEffects(sound) ? '.stagerig-effects' : '.stagerig-sound'}`;
+  return `${clean}${EXTENSIONS[whatOf(sound)]}`;
 }
 
 // ---- Talking to the library ----------------------------------------------------------------
@@ -152,7 +166,7 @@ async function loadSounds(message = '') {
   const here = () => view === 'sounds';           // the status line belongs to the view that is showing
   if (here()) status('Loading the sounds…');
   try {
-    const data = await api('GET', '/sounds?what=all');
+    const data = await api('GET', '/sounds?what=everything');
     sounds = (data.sounds || []).slice();
     sounds.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     if (here()) status('');
@@ -177,19 +191,25 @@ async function loadAdminData() {
 
 function renderKinds() {
   const bar = $('kinds');
-  bar.replaceChildren(...['All', ...KINDS, 'Effects'].map((kind) =>
+  bar.replaceChildren(...['All', 'Songs', ...KINDS, 'Effects'].map((kind) =>
     el('button', {
       type: 'button', role: 'tab', 'aria-selected': String(kind === kindFilter), text: kind,
-      onclick: () => { kindFilter = kind; renderKinds(); render(); },
+      onclick: () => {
+        kindFilter = kind;
+        history.replaceState(null, '', kind === 'Songs' ? '#songs' : location.pathname + location.search);
+        renderKinds(); render();
+      },
     })));
 }
 
 function matches(sound) {
   // A kind's tab is that kind of sound; Effects is every set of effects (theirs have kinds of their own)
   if (kindFilter === 'Effects') { if (!isEffects(sound)) return false; }
-  else if (kindFilter !== 'All' && (isEffects(sound) || sound.kind !== kindFilter)) return false;
+  else if (kindFilter === 'Songs') { if (!isSong(sound)) return false; }
+  else if (kindFilter !== 'All' && (isSong(sound) || isEffects(sound) || sound.kind !== kindFilter)) return false;
   if (!searchText) return true;
-  const hay = [sound.name, sound.about, sound.uploaderName, sound.kind, isEffects(sound) ? 'effects' : '',
+  const hay = [sound.name, sound.about, sound.uploaderName, sound.kind, isEffects(sound) ? 'effects' : '', isSong(sound) ? 'song' : '', sound.artist,
+               ...((sound.song && sound.song.keyboards) || []).flatMap((k) => k.sounds || []),
                ...(sound.plugins || []).flatMap((p) => [p.name, p.maker])]
     .join(' ').toLowerCase();
   return searchText.split(/\s+/).every((word) => hay.includes(word));
@@ -202,8 +222,9 @@ function render() {
   if (view !== 'sounds') { renderRecipes(); return; }
   if (!$('status').classList.contains('error')) {
     if (sounds.length === 0) status('Nothing here yet. Sign in to share the first sound.');
-    else if (shown.length === 0) status('No sound matches. Try another word, or another kind.');
-    else status(shown.length === sounds.length ? '' : `${plural(shown.length, 'sound')} of ${sounds.length}`);
+    else if (shown.length === 0 && kindFilter === 'Songs' && !searchText) status('No songs yet. Sign in to share the first one.');
+    else if (shown.length === 0) status('Nothing matches. Try another word, or another kind.');
+    else status(shown.length === sounds.length ? '' : `${shown.length} of ${sounds.length}`);
   }
 }
 
@@ -224,6 +245,38 @@ function needOf(p) {
     `${p.name} (from `, from, ')');
 }
 
+// What a song is, before any of it is fetched: how it goes, who plays what, its charts.
+function songLines(s) {
+  const song = s.song || {};
+  const facts = [];
+  if (song.tempo) facts.push(`${Math.round(song.tempo)} BPM`);
+  if (Number.isInteger(song.key)) facts.push(`${NOTES[song.key] || '?'} ${SCALES[song.keyMode || 0] || ''}`.trim());
+  const line = (label, ...what) => el('p', { class: 'needs' }, el('span', { class: 'label', text: label }), ...what);
+  const ones = (names) => names.map((n) => el('span', { class: 'one', text: n }));
+  const charts = s.charts || [];
+  return [
+    facts.length ? el('p', { class: 'facts' }, ...facts.map((f) => el('span', { text: f }))) : null,
+    ...(song.keyboards || []).map((k) => line(k.name, ...ones(k.sounds && k.sounds.length ? k.sounds : ['a sound with no name']))),
+    (song.parts || []).length ? line('Parts', ...ones(song.parts)) : null,
+    charts.length ? line(charts.length === 1 ? 'Chart' : 'Charts', ...charts.map((c) => el('span', { class: 'one' },
+      el('a', { href: `${API}/sounds/${encodeURIComponent(s.id)}/charts/${encodeURIComponent(c.id)}`, target: '_blank', rel: 'noopener',
+                text: c.title || c.name, title: opensHere(c.name) ? `${c.name}: opens in a new tab` : `${c.name}: downloads, for StageRig or a music program` }),
+      (s.mine || isAdmin()) && el('button', { class: 'linkish', type: 'button', text: 'take down', title: 'Takes this chart out of the library; the song stays', onclick: () => removeChart(s, c) })))) : null,
+  ];
+}
+
+async function removeChart(s, c) {
+  if (!window.confirm(`Take the chart "${c.title || c.name}" out of the library? The song stays, without it.`)) return;
+  try {
+    await api('DELETE', `/sounds/${encodeURIComponent(s.id)}/charts/${encodeURIComponent(c.id)}`);
+    s.charts = s.charts.filter((x) => x.id !== c.id);
+    render();
+    status('The chart is gone. The song stays.');
+  } catch (e) {
+    status(e.message, true);
+  }
+}
+
 function card(s) {
   const plugins = (s.plugins || []).filter((p) => p && p.name);
 
@@ -235,11 +288,11 @@ function card(s) {
 
   const meta = el('p', { class: 'meta' },
     'Shared by ', el('b', { text: s.uploaderName || 'a player' }),
-    ` · ${formatDate(s.createdAt)}${s.updatedAt ? ` · updated ${formatDate(s.updatedAt)}` : ''} · ${formatSize(s.size || 0)} · ${plural(s.downloads || 0, 'download')} · ${plural(s.stars || 0, 'star')}`);
+    ` · ${formatDate(s.createdAt)}${s.updatedAt ? ` · updated ${formatDate(s.updatedAt)}` : ''} · ${formatSize((s.size || 0) + (s.charts || []).reduce((n, c) => n + c.size, 0))} · ${plural(s.downloads || 0, 'download')} · ${plural(s.stars || 0, 'star')}`);
 
   const starButton = el('button', {
     class: `button quiet small star${s.starred ? ' on' : ''}`, type: 'button',
-    'aria-pressed': String(!!s.starred), title: s.starred ? 'Take your star back' : 'Star this sound',
+    'aria-pressed': String(!!s.starred), title: s.starred ? 'Take your star back' : `Star this ${oneOf(whatOf(s))}`,
     text: `${s.starred ? '★' : '☆'} ${s.starred ? 'Starred' : 'Star'}`,
     onclick: (ev) => star(s, !s.starred, ev.currentTarget),
   });
@@ -248,7 +301,7 @@ function card(s) {
     el('button', { class: 'button primary small', type: 'button', text: 'Download', onclick: (ev) => download(s, ev.currentTarget) }),
     starButton,
     el('button', { class: 'button quiet small notes-button', type: 'button', 'aria-expanded': String(openNotes.has(s.id)),
-                   text: s.notes ? plural(s.notes, 'note') : 'Notes', title: 'What players say about this sound', onclick: () => toggleNotes(s) }),
+                   text: s.notes ? plural(s.notes, 'note') : 'Notes', title: `What players say about this ${oneOf(whatOf(s))}`, onclick: () => toggleNotes(s) }),
     el('button', { class: 'button quiet small', type: 'button', text: 'Report', onclick: () => report(s) }),
     s.mine && el('button', { class: 'button quiet small', type: 'button', text: 'Edit', onclick: () => openShare(s) }),
     (s.mine || isAdmin()) && el('button', { class: 'button quiet small danger', type: 'button', text: 'Remove', onclick: () => remove(s) }),
@@ -258,9 +311,11 @@ function card(s) {
       : el('button', { class: 'button quiet small danger', type: 'button', text: 'Ban sharer', onclick: () => ban(s.uploaderUid, s.uploaderName || 'this player') })));
 
   return el('li', { class: `sound${s.hidden ? ' is-hidden' : ''}`, 'data-id': s.id },
-    el('div', { class: 'sound-head' }, el('h3', { text: s.name }), el('span', { class: 'pill', text: isEffects(s) ? `Effects: ${s.kind}` : s.kind })),
+    el('div', { class: 'sound-head' }, el('h3', { text: s.name }), el('span', { class: 'pill', text: isEffects(s) ? `Effects: ${s.kind}` : isSong(s) ? `Song: ${s.kind}` : s.kind })),
+    isSong(s) && s.artist && el('p', { class: 'artist', text: `by ${s.artist}` }),
     s.hidden && el('span', { class: 'flag', text: 'Hidden: only admins see this' }),
     s.about && el('p', { class: 'about', text: s.about }),
+    ...(isSong(s) ? songLines(s) : []),
     needs, meta, actions,
     openNotes.has(s.id) && notesBlock(s));
 }
@@ -394,8 +449,9 @@ async function download(s, button) {
       try { said = (await r.json()).error || ''; } catch (_) { /* not JSON */ }
       throw new Error(said || `The library answered ${r.status}.`);
     }
+    if (!r && isSong(s)) throw new Error('Could not reach the library. Check your connection and try again.');
     if (r) {
-      const blob = await r.blob();
+      const blob = isSong(s) ? await songBlob(s, await r.json()) : await r.blob();
       const a = el('a', { href: URL.createObjectURL(blob), download: fileNameFor(s) });
       document.body.append(a);
       a.click();
@@ -411,6 +467,21 @@ async function download(s, button) {
   } finally {
     button.disabled = false;
   }
+}
+
+// The song and its charts, put together as the one file StageRig opens.
+async function songBlob(s, song) {
+  const charts = [];
+  for (const c of s.charts || []) {
+    const r = await fetch(`${API}/sounds/${encodeURIComponent(s.id)}/charts/${encodeURIComponent(c.id)}`);
+    if (r.status === 404) continue;                    // taken down since this page was read
+    if (!r.ok) throw new Error(`The chart "${c.title || c.name}" did not come: try again.`);
+    charts.push({ name: c.name, bytes: new Uint8Array(await r.arrayBuffer()) });
+  }
+  song.libraryId = s.id;
+  if (song.song && Array.isArray(song.song.charts)) song.song.charts = song.song.charts.filter((c) => charts.some((x) => x.name === c.file));
+  return makeZip([{ name: 'song.json', bytes: new TextEncoder().encode(JSON.stringify(song)) },
+                  ...charts.map((c) => ({ name: `charts/${c.name}`, bytes: c.bytes }))]);
 }
 
 // ---- Stars and reports ---------------------------------------------------------------------------
@@ -571,8 +642,10 @@ function formError(text) {
   p.hidden = !text;
 }
 
-function fillKinds(selected, effects = false) {
-  $('kind').replaceChildren(...kindsFor(effects).map((k) => el('option', { value: k, text: k, selected: k === selected })));
+function fillKinds(selected, what = 'sound') {
+  $('artist-field').hidden = what !== 'song';
+  $('licence-words').textContent = what === 'song' ? 'I set this song up, and I place its sounds and settings in the public domain (CC0)' : 'I made this and I place it in the public domain (CC0)';
+  $('kind').replaceChildren(...kindsFor(what).map((k) => el('option', { value: k, text: k, selected: k === selected })));
 }
 
 function updateCounts() {
@@ -586,17 +659,19 @@ function openShare(s = null) {
   shareFile = null;
   formError('');
   $('share-panel').hidden = false;
-  $('file-label').textContent = s ? 'A newer version of it (optional)' : 'Sound or effects file';
+  $('file-label').textContent = s ? 'A newer version of it (optional)' : 'Sound, effects or song file';
+  $('charts-field').hidden = true;
+  $('artist').value = s ? (s.artist || '') : '';
   $('licence-field').hidden = !!s;          // shown again once a new file is chosen
-  $('share-title').textContent = s ? `Change "${s.name}"` : 'Share a sound or a set of effects';
+  $('share-title').textContent = s ? `Change "${s.name}"` : 'Share a sound, a set of effects or a song';
   $('share-help').hidden = !!s;
   $('submit').textContent = s ? 'Save the changes' : 'Share it';
   $('file').value = '';
-  $('file-name').textContent = s ? `Keep the file it has, or choose a ${isEffects(s) ? '.stagerig-effects' : '.stagerig-sound'} file to put in its place…` : 'Choose a .stagerig-sound or .stagerig-effects file…';
+  $('file-name').textContent = s ? `Keep the file it has, or choose a ${EXTENSIONS[whatOf(s)]} file to put in its place…` : 'Choose a .stagerig-sound, .stagerig-effects or .stagerig-song file…';
   $('name').value = s ? s.name : '';
   $('about').value = s ? (s.about || '') : '';
   $('licence').checked = false;
-  fillKinds(s ? s.kind : 'Other', isEffects(s));
+  fillKinds(s ? s.kind : 'Other', whatOf(s));
   $('plugins-line').textContent = '';
   updateCounts();
   $('share-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -613,9 +688,11 @@ async function chooseFile(file) {
   shareFile = null;
   $('plugins-line').textContent = '';
   $('licence-field').hidden = !!editing;
+  $('charts-field').hidden = true;
   formError('');
   if (!file) return;
   $('file-name').textContent = `${file.name} (${formatSize(file.size)})`;
+  if (/\.stagerig-song$/i.test(file.name)) return chooseSong(file);
   if (file.size >= MAX_FILE) {
     formError('That file is over 1 MB. A sound is a few KB; this one carries something that does not belong in it.');
     return;
@@ -633,25 +710,81 @@ async function chooseFile(file) {
     formError('That is not a StageRig sound or effects file.');
     return;
   }
-  if (editing && isEffects(editing) !== effects) {
-    formError(effects ? 'That is a set of effects: a sound is replaced by a sound.' : 'That is a sound: a set of effects is replaced by a set of effects.');
+  const what = effects ? 'effects' : 'sound';
+  if (editing && whatOf(editing) !== what) {
+    formError(`That is a ${oneOf(what)}: a ${oneOf(whatOf(editing))} is replaced by a ${oneOf(whatOf(editing))}.`);
     return;
   }
   if (sound.stagerigSound > 1 || sound.stagerigEffects > 1) {
     formError('That sound was saved by a newer StageRig than this page knows. Update the page, or share it from StageRig.');
     return;
   }
-  shareFile = { sound, text, effects, plugins: pluginsIn(effects ? { effects: sound.effects } : sound.program) };
+  shareFile = { what, sound, text, effects, plugins: pluginsIn(effects ? { effects: sound.effects } : sound.program) };
   $('licence').checked = false;
   $('licence-field').hidden = false;
   if (!editing) {           // a change keeps the listed name, kind and sentence unless they are edited
     $('name').value = String(sound.name || file.name.replace(/\.stagerig-(sound|effects)$/i, '')).slice(0, 60);
     $('about').value = String(sound.about || '').slice(0, 300);
-    fillKinds(kindsFor(effects).includes(sound.kind) ? sound.kind : 'Other', effects);
+    fillKinds(kindsFor(what).includes(sound.kind) ? sound.kind : 'Other', what);
     updateCounts();
   }
   const names = shareFile.plugins.map((p) => p.name);
   $('plugins-line').replaceChildren(effects ? 'Its effects: ' : 'Plays through: ', el('b', { text: names.length ? names.join(', ') : 'StageRig’s own instruments only' }));
+}
+
+// A song file: its song.json, the plugins of every sound in it, and its charts.
+async function chooseSong(file) {
+  const no = (why) => formError(why);
+  if (file.size > MAX_SONG_FILE) return no('That song is too big to share: its charts may be 25 MB together.');
+  if (editing && !isSong(editing)) return no(`That is a song: a ${oneOf(whatOf(editing))} is replaced by a ${oneOf(whatOf(editing))}.`);
+  let sound;
+  const charts = [];
+  try {
+    const zip = await openZip(file);
+    sound = JSON.parse(new TextDecoder().decode(await zip.get('song.json')()));
+    for (const c of (sound.song && sound.song.charts) || []) {
+      const read = zip.get(`charts/${c.file}`);
+      if (read && !charts.some((x) => x.name === c.file)) charts.push({ name: c.file, title: c.title || '', bytes: await read() });
+    }
+  } catch (_) {
+    return no('That is not a StageRig song file.');
+  }
+  if (!sound || !(sound.stagerigSong >= 1) || !sound.song || !Array.isArray(sound.keyboards)) return no('That is not a StageRig song file.');
+  if (sound.stagerigSong > 1) return no('That song was saved by a newer StageRig than this page knows. Share it from StageRig.');
+  const plugins = [];
+  for (const p of sound.keyboards.flatMap((k) => k.sounds || []).flatMap((p) => pluginsIn(p)))
+    if (!plugins.some((x) => x.name === p.name && x.format === p.format)) {
+      // A sampled instrument is named by its place in its library: "Library/Folder/Name.sfz"
+      if (p.format === 'SFZ' && p.id && p.id.includes('/')) p.library = p.id.split('/')[0].slice(0, 120);
+      plugins.push(p);
+    }
+  shareFile = { what: 'song', sound, charts, plugins: plugins.slice(0, 64) };
+  $('licence').checked = false;
+  $('licence-field').hidden = false;
+  $('charts-field').hidden = !charts.length;
+  $('charts').checked = true;
+  $('charts-words').textContent = `Share its ${charts.length === 1 ? 'chart' : `${charts.length} charts`} too: ${charts.map((c) => c.title || c.name).join(', ')}`;
+  if (!editing) {
+    $('name').value = String(sound.name || file.name.replace(/\.stagerig-song$/i, '')).slice(0, 60);
+    $('artist').value = String(sound.artist || '').slice(0, 80);
+    $('about').value = String(sound.about || '').slice(0, 300);
+    fillKinds(SONG_KINDS.includes(sound.kind) ? sound.kind : 'Other', 'song');
+    updateCounts();
+  }
+  $('plugins-line').replaceChildren('Plays through: ', el('b', { text: shareFile.plugins.length ? shareFile.plugins.map((p) => p.name).join(', ') : 'StageRig’s own instruments only' }));
+}
+
+// Each chart goes as a file of its own, once the song is in.
+async function sendCharts(id, charts) {
+  for (const c of charts) {
+    let r = null, said = '';
+    try {
+      r = await fetch(`${API}/sounds/${encodeURIComponent(id)}/charts?name=${encodeURIComponent(c.name)}&title=${encodeURIComponent(c.title)}`,
+        { method: 'POST', headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/octet-stream' }, body: c.bytes });
+      if (!r.ok) said = (await r.json()).error || '';
+    } catch (_) { /* unreachable, or not JSON */ }
+    if (!r || !r.ok) throw new Error(`The chart "${c.title || c.name}" did not go. ${said}`.trim());
+  }
 }
 
 async function submitShare(ev) {
@@ -662,7 +795,9 @@ async function submitShare(ev) {
   const about = $('about').value.trim();
   if (!name) return formError('Give it a name.');
   if (name.length > 60) return formError('The name is too long: 60 characters at most.');
-  if (!kindsFor(shareFile ? shareFile.effects : isEffects(editing)).includes(kind)) return formError('Choose a kind.');
+  const what = shareFile ? shareFile.what : whatOf(editing);
+  const artist = $('artist').value.trim().slice(0, 80);
+  if (!kindsFor(what).includes(kind)) return formError('Choose a kind.');
   if (about.length > 300) return formError('The sentence is too long: 300 characters at most.');
 
   const form = $('share-form');
@@ -670,8 +805,8 @@ async function submitShare(ev) {
   try {
     let done;
     if (editing && !shareFile) {
-      await api('PATCH', `/sounds/${encodeURIComponent(editing.id)}`, { name, kind, about });
-      Object.assign(editing, { name, kind, about });
+      await api('PATCH', `/sounds/${encodeURIComponent(editing.id)}`, { name, kind, about, ...(what === 'song' ? { artist } : {}) });
+      Object.assign(editing, { name, kind, about, artist });
       done = `"${name}" is updated.`;
     } else {
       if (!shareFile) return formError('Choose the file first.');
@@ -679,21 +814,29 @@ async function submitShare(ev) {
 
       // The file carries its own name, kind and sentence: write the edited
       // ones back so the file and the listing agree.
+      const song = what === 'song';
       const sound = { ...shareFile.sound, name, kind };
+      delete sound.libraryId;
+      if (song) sound.artist = artist;
       if (about) sound.about = about; else delete sound.about;
       if (sound.program && typeof sound.program === 'object') sound.program = stripPaths({ ...sound.program, name });
       if (shareFile.effects) sound.effects = stripPaths({ effects: sound.effects }).effects;
       const file = JSON.stringify(sound);
-      if (new Blob([file]).size >= MAX_FILE) return formError('That file is over 1 MB.');
+      if (new Blob([file]).size >= (song ? MAX_SONG : MAX_FILE)) return formError(song ? 'The song’s sounds are over 4 MB.' : 'That file is over 1 MB.');
 
       const entry = { name, kind, about, plugins: shareFile.plugins, file };
+      const charts = song && $('charts').checked ? shareFile.charts : [];
+      if (song) entry.artist = artist;
       if (typeof sound.stagerigVersion === 'string') entry.stagerigVersion = sound.stagerigVersion.slice(0, 40);
       if (editing) {
         // A newer version in its place: its id, stars and downloads stay
         await api('PUT', `/sounds/${encodeURIComponent(editing.id)}`, entry);
+        await sendCharts(editing.id, charts);
         done = `"${name}" is replaced with the new file.`;
       } else {
-        await api('POST', '/sounds', entry);
+        const made = await api('POST', '/sounds', entry);
+        try { await sendCharts(made.id, charts); }
+        catch (e) { await api('DELETE', `/sounds/${encodeURIComponent(made.id)}`).catch(() => {}); throw e; }     // all of it, or none
         done = `"${name}" is in the library. Thank you.`;
       }
     }
@@ -962,6 +1105,10 @@ function readHash() {
     setView('recipes', { keepHash: true });
   } else if (h === '#recipes') {
     setView('recipes', { keepHash: true });
+  } else if (h === '#songs') {
+    kindFilter = 'Songs';
+    renderKinds();
+    if (view === 'recipes') setView('sounds', { keepHash: true }); else render();
   } else if (!h && view === 'recipes') {
     setView('sounds', { keepHash: true });          // the header's Sounds link, followed from the recipes
   }

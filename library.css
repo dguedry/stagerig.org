@@ -50,14 +50,17 @@ button.button.danger:hover { border-color: #ff6b6b; color: #ff9b9b; }
   background: linear-gradient(180deg, var(--panel), #071422); border: 1px solid var(--line);
 }
 .sound.is-hidden { border-style: dashed; opacity: .75; }
-.sound-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.sound h3 { font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.sound-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; }
+.sound h3 { font-size: 20px; font-weight: 600; overflow-wrap: break-word; min-width: min-content; max-width: 100%; }
 .sound .pill { margin-top: 3px; }
 .sound .about { color: var(--soft); margin: 0; font-size: 15.5px; overflow-wrap: anywhere; }
 .sound .needs { margin: 0; font-size: 14.5px; color: var(--text); }
 .sound .needs .label { display: inline; margin: 0 8px 0 0; font-size: 12px; }
 .sound .needs span.one { color: var(--text); }
 .sound .needs span.one + span.one::before { content: ", "; color: var(--soft); }
+.sound .artist { margin: -6px 0 0; color: var(--soft); font-size: 15.5px; }
+.sound .facts { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--amber); font-size: 14.5px; }
+.sound .needs .linkish { margin-left: 8px; font-size: 13px; }
 .sound .meta { margin: 0; color: #7f93a8; font-size: 14px; }
 .sound .meta b { color: var(--soft); font-weight: 500; }
 .sound-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 10px; }

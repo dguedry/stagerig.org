@@ -140,7 +140,7 @@ async function load() {
     get('/admin/compat/said', { said: [] }), get('/admin/compat', null), get('/admin/compat/logs', { plugins: [] }),
     get('/admin/reports', { reports: [] }), get('/admin/banned', { banned: [] }),
     get('/admin/players', null), get('/admin/players?app=vstenv', null),
-    get('/sounds?what=all', { sounds: [] }), get('/recipes', { recipes: [] }),
+    get('/sounds?what=everything', { sounds: [] }), get('/recipes', { recipes: [] }),
     get('/admin/scripts', { scripts: [] }), get('/admin/autologs', { items: [] })]);
   data = { said: said.said || [], confirmed: said.confirmed || 0, compat, logs: logs.plugins || [], scripts: scripts.scripts || [], autologs: autologs.items || [], reports: reports.reports || [], banned: banned.banned || [],
            players, vstenv, sounds: sounds.sounds || [], recipes: recipes.recipes || [] };

@@ -273,6 +273,72 @@ ok (r.status === 400, 'and not to a kind of sound');
 r = await call ('DELETE', `/v1/sounds/${fxId}`, { token: alice.token });
 ok (r.status === 200, 'its sharer removes it');
 
+// --- songs: listed apart, their charts files of their own ------------------------------
+const songFile = JSON.stringify ({ stagerigSong: 1, name: 'Test Song', main: 0,
+  keyboards: [{ name: 'Upper', start: 0, sounds: [{ name: 'Marimba', slots: [] }, { name: 'Flute', slots: [] }] }, { name: 'Lower', start: 0, sounds: [{ name: 'Rhodes', slots: [] }] }],
+  song: { name: 'Test Song', tempoBpm: 125, key: 2, keyMode: 0, markers: [{ name: 'Intro' }, { name: 'Solo' }], charts: [{ file: 'Chords.cho' }, { file: 'Über (1).pdf', title: 'Piano' }, { file: 'Never sent.pdf' }] } });
+const songEntry = { name: 'Test Song ' + stamp, artist: 'The Testers', kind: 'Pop', about: 'Two keyboards', plugins: [{ name: 'Surge XT', format: 'LV2' }], file: songFile };
+const chart = (token, sid, name, body, title = '') => fetch (`${BASE}/v1/sounds/${sid}/charts?name=${encodeURIComponent (name)}&title=${encodeURIComponent (title)}`,
+  { method: 'POST', headers: token ? { Authorization: 'Bearer ' + token } : {}, body }).then (async (q) => ({ status: q.status, data: await q.json() }));
+r = await call ('POST', '/v1/sounds', { token: alice.token, body: songEntry });
+ok (r.status === 201 && r.data.id, 'a song is shared');
+const songId = r.data.id;
+r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...songEntry, kind: 'Organs' } });
+ok (r.status === 400, 'a song takes a kind of song');
+r = await call ('POST', '/v1/sounds', { token: alice.token, body: { ...songEntry, file: JSON.stringify ({ stagerigSong: 1, song: {}, keyboards: [] }) } });
+ok (r.status === 400, 'a song no keyboard plays is refused');
+for (const what of ['', '?what=all', '?what=effects']) {
+  r = await call ('GET', '/v1/sounds' + what);
+  ok (!r.data.sounds.some ((x) => x.what === 'song'), `older clients are not shown songs (${what || 'the plain list'})`);
+}
+ok ((await call ('GET', '/v1/sounds?what=everything')).data.sounds.some ((x) => x.id === songId), 'what=everything has songs too');
+const songNow = async (token) => (await call ('GET', '/v1/sounds?what=song', { token })).data.sounds.find ((x) => x.id === songId);
+s = await songNow();
+ok (s && s.artist === 'The Testers' && s.song.tempo === 125 && s.song.key === 2 && s.song.parts.join() === 'Intro,Solo'
+    && s.song.keyboards.length === 2 && s.song.keyboards[0].sounds.join() === 'Marimba,Flute' && s.charts.length === 0, 'the list says its artist, tempo, key, parts and sounds');
+ok ((await chart (null, songId, 'Chords.cho', 'C F G')).status === 401, 'a chart needs a sign-in');
+ok ((await chart (bob.token, songId, 'Chords.cho', 'C F G')).status === 403, 'only its sharer adds a chart');
+for (const bad of ['', '../x.pdf', 'a/b.pdf', '.hidden.pdf', 'page.html', 'x.svg', 'noext'])
+  ok ((await chart (alice.token, songId, bad, 'x')).status === 400, `a chart named "${bad}" is refused`);
+ok ((await chart (alice.token, songId, 'Empty.pdf', '')).status === 400, 'an empty chart is refused');
+ok ((await chart (alice.token, songId, 'Big.pdf', new Uint8Array (10 * 1024 * 1024 + 1))).status === 413, 'a chart over 10 MB is refused');
+ok ((await chart (alice.token, id, 'Chords.cho', 'x')).status === 404, 'a sound takes no chart');
+r = await chart (alice.token, songId, 'Chords.cho', 'C F G');
+ok (r.status === 201 && r.data.size === 5, 'a chart is added');
+const pdf = new Uint8Array ([0x25, 0x50, 0x44, 0x46, 0, 255, 1, 128]);
+r = await chart (alice.token, songId, 'Über (1).pdf', pdf, 'Piano');
+ok (r.status === 201, 'and a second');
+r = await chart (alice.token, songId, 'Chords.cho', 'C F G7');
+s = await songNow();
+ok (s.charts.length === 2 && s.charts.some ((c) => c.name === 'Chords.cho' && c.size === 6), 'one of the same name takes the place of the one before');
+const pdfId = s.charts.find ((c) => c.title === 'Piano').id, choId = s.charts.find ((c) => c.name === 'Chords.cho').id;
+f = await call ('GET', `/v1/sounds/${songId}/charts/${pdfId}`, { raw: true });
+ok (f.headers.get ('Content-Type') === 'application/pdf' && f.headers.get ('X-Content-Type-Options') === 'nosniff' && Buffer.from (await f.arrayBuffer()).equals (Buffer.from (pdf)), 'a chart comes back byte for byte, with no sign-in');
+f = await (await call ('GET', `/v1/sounds/${songId}/file`, { raw: true })).json();
+ok (f.song.charts.map ((c) => c.file).join() === 'Chords.cho,Über (1).pdf', 'the song names the charts the library has, and not one never sent');
+ok ((await call ('DELETE', `/v1/sounds/${songId}/charts/${pdfId}`, { token: bob.token })).status === 403, 'someone else cannot take a chart down');
+ok ((await call ('DELETE', `/v1/sounds/${songId}/charts/${pdfId}`, { token: alice.token })).status === 200, 'its sharer can');
+ok ((await call ('GET', `/v1/sounds/${songId}/charts/${pdfId}`, { raw: true })).status === 404 && (await songNow()).charts.length === 1, 'the chart is gone and the song stays');
+{
+  const keeper = await signIn ('admin-1', 'Admin');
+  if (keeper.admin) {
+    ok ((await call ('DELETE', `/v1/sounds/${songId}/charts/${choId}`, { token: keeper.token })).status === 200, 'an admin can take a chart down');
+    await chart (alice.token, songId, 'Chords.cho', 'C F G7');
+    const c = (await songNow()).charts[0];
+    await call ('PATCH', `/v1/sounds/${songId}`, { token: keeper.token, body: { hidden: true } });
+    ok ((await call ('GET', `/v1/sounds/${songId}/charts/${c.id}`, { raw: true })).status === 404, 'a hidden song\'s charts are not served');
+    await call ('PATCH', `/v1/sounds/${songId}`, { token: keeper.token, body: { hidden: false } });
+  }
+}
+r = await call ('PATCH', `/v1/sounds/${songId}`, { token: alice.token, body: { artist: 'Others', kind: 'Rock' } });
+s = await songNow();
+ok (r.status === 200 && s.artist === 'Others' && s.kind === 'Rock', 'its artist and kind change');
+r = await call ('PUT', `/v1/sounds/${songId}`, { token: alice.token, body: { ...songEntry, file: songFile.replace ('125', '99') } });
+s = await songNow();
+ok (r.status === 200 && s.song.tempo === 99 && s.charts.length === 0, 'a newer version starts with no charts: its own follow');
+ok ((await call ('PUT', `/v1/sounds/${songId}`, { token: alice.token, body: entry })).status === 400, 'a sound cannot take the place of a song');
+ok ((await call ('DELETE', `/v1/sounds/${songId}`, { token: alice.token })).status === 200 && !(await songNow()), 'its sharer removes it');
+
 // --- recipes (vstenv) ------------------------------------------------------------------
 const recipe = { kind: 'programs', name: 'Kontakt 8.exe', settings: { rendering: 'wine', wm_away: 'auto' }, why: 'blank window', version: '8.1',
                  env: { gpu: 'AMD', session: 'wayland / KDE', vstenv: '0.1.175', secret: 'no' } };

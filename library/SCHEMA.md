@@ -90,13 +90,26 @@ and `GET /v1/signin` says `email: false` for ten minutes. In development
 (`DEV_FAKE_MAIL=1`) nothing is sent and the answer
 to step 2 also carries `devCode`.
 
+## Songs
+
+A song (`what`: `song`) is the `song.json` inside a `.stagerig-song` file, sent
+as `file` with `artist` beside the name, up to 4 MB. Its kind is one of the
+kinds of songs. An entry also has `artist`, `song` (what the Worker read from
+the file: tempo, key, parts, the sound on each keyboard) and `charts`
+(`[{ id, name, title, size }]`). The charts are sent one at a time after the
+song; whoever downloads it gets the song and its charts put back together as
+one `.stagerig-song`, by StageRig or by the web page (`songfile.js`).
+
 ## Calls
 
 | call | needs | does |
 |---|---|---|
-| `GET /v1/sounds` | – | `{ "sounds": [...] }`, newest first, up to 1000; sounds alone, `?what=effects` the sets of effects alone, `?what=all` both (each entry says its `what`: `sound` or `effects`); hidden ones only for an admin, `starred` and `mine` only when signed in |
+| `GET /v1/sounds` | – | `{ "sounds": [...] }`, newest first, up to 1000; sounds alone, `?what=effects` the sets of effects alone, `?what=all` both, `?what=song` the songs alone, `?what=everything` all three (each entry says its `what`: `sound`, `effects` or `song`; `all` leaves songs out because a StageRig from before songs asks for it and would open one as a sound); hidden ones only for an admin, `starred` and `mine` only when signed in |
 | `GET /v1/sounds/{id}/file` | – | the file, `application/json`, as an attachment named after the sound; counts a download |
 | `POST /v1/sounds` | sign-in, not banned | `{ name, kind, about, plugins, stagerigVersion, file }` where `file` is the sound's JSON text, or a set of effects' (a `.stagerig-effects`: `stagerigEffects: 1` and its `effects`; the file itself says which, and the kind is then one of the kinds of effects: EQ and tone, Dynamics, Reverb and delay, Chorus and movement, Guitar and bass, Vocal, Other); → `{ "id" }`. At most 30 shares a day each |
+| `POST /v1/sounds/{id}/charts?name=&title=` | owner, not banned | one of a song's charts, its bytes as the body: a PDF, picture, text or MusicXML file and the like, up to 10 MB, 12 to a song and 25 MB together |
+| `GET /v1/sounds/{id}/charts/{chartId}` | – | the chart's file |
+| `DELETE /v1/sounds/{id}/charts/{chartId}` | owner, or admin | takes the chart down; the song stays |
 | `PUT /v1/sounds/{id}` | owner, not banned | the same body as `POST /v1/sounds`: a newer version in place of the sound. The file, name, kind, about, plugins, size and version change; the id, sharer, `createdAt`, stars and downloads stay, and `updatedAt` is set; → `{ "ok": true }` |
 | `PATCH /v1/sounds/{id}` | owner, or admin | owner: `{ name?, kind?, about? }`; admin: also `{ hidden? }` |
 | `DELETE /v1/sounds/{id}` | owner, or admin | removes it and its file |
