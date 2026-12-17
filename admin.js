@@ -217,7 +217,7 @@ function render() {
   const packs = data.players?.packs;
   const packName = (id) => id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, ' ');
   $('packs').textContent = !packs ? 'The count is not available.'
-    : !packs.told ? 'No StageRig has said yet: only versions newer than 0.1.182 say which packs they have.'
+    : !packs.told ? 'No StageRig has said yet: only versions newer than 0.1.183 say which packs they have.'
     : `Of ${plural(packs.told, 'computer')} that said in 30 days: `
       + (packs.by.length ? packs.by.map((p) => `${packName(p.name)} ${p.n}`).join(', ') : 'none has a pack')
       + (packs.none ? `; ${packs.none} with none.` : '.');
