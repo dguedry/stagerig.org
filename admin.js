@@ -187,7 +187,7 @@ function render() {
 
   $('autologs').replaceChildren(...(data.autologs.length ? data.autologs.map((x) => el('li', {},
     el('div', {},
-      el('span', { class: 'reason' }, el('b', { text: x.name }), ` (${x.format === 'APP' ? 'App' : x.format}): ${x.what}`),
+      el('span', { class: 'reason' }, el('b', { text: x.name }), ` (${x.format === 'APP' ? 'App' : x.format}): ${x.what.replace (/^\([^)]*\)\s*/, '')}`),
       el('span', { class: 'on', text: `${plural(x.computers, 'computer')} · ${formatDate(x.newest)} · VST Environment ${x.appVersion}` })),
     el('button', { class: 'button quiet small', type: 'button', text: 'Read the log', onclick: () => showLog(x.format, x.name, 'autologs') })))
     : [el('li', { class: 'empty', text: 'No logs were sent.' })]));
