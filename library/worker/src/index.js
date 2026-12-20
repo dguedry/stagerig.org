@@ -1038,7 +1038,7 @@ function cleanFixes (d) {
     if (f.status === 'fixed' && !/^[0-9][0-9.]{0,19}$/.test (fixedIn)) continue;
     out.push ({ title: String (f.names[0]).slice (0, 80), names: f.names.map ((n) => String (n).toLowerCase().slice (0, 80)).slice (0, 20),
                 formats: Array.isArray (f.formats) ? f.formats.map ((x) => String (x).toUpperCase()) : [],
-                status: f.status, fixedIn: f.status === 'fixed' ? fixedIn : '', note: String (f.note || '').slice (0, 400),
+                status: f.status, fixedIn: f.status === 'fixed' ? fixedIn : '', note: String (f.note || '').slice (0, 1500),
                 issue: Number.isInteger (f.issue) && f.issue > 0 ? f.issue : 0 });
   }
   return out;
