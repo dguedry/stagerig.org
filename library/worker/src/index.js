@@ -1546,6 +1546,27 @@ async function adminCompat (request, env) {
   return json ({ computers, plugins: await compatTotals (env, 1, true) });
 }
 
+// Plugin ratings for the admin page: totals, how the stars spread, every rated plugin, the newest.
+// Who rated stays out: no install keys leave here.
+async function adminRatings (request, env) {
+  await needAdmin (request, env);
+  const week = new Date (Date.now() - 6 * 86400000).toISOString().slice (0, 10);
+  const one = async (sql, ...binds) => (await env.DB.prepare (sql).bind (...binds).first()) || {};
+  const all = async (sql, ...binds) => (await env.DB.prepare (sql).bind (...binds).all()).results || [];
+  const totals = await one (`SELECT COUNT(*) AS ratings, COUNT(DISTINCT install) AS computers, COUNT(DISTINCT format || ':' || lower(name)) AS plugins,
+      SUM(app = 'stagerig') AS stagerig, SUM(app = 'vstenv') AS vstenv, SUM(day >= ?) AS week FROM plugin_ratings`, week);
+  const spread = [0, 0, 0, 0, 0];
+  for (const r of await all ('SELECT stars, COUNT(*) AS n FROM plugin_ratings GROUP BY stars')) if (r.stars >= 1 && r.stars <= 5) spread[r.stars - 1] = r.n;
+  const plugins = (await all (`SELECT format, MIN(name) AS name, MAX(vendor) AS vendor, AVG(stars) AS a, COUNT(*) AS n,
+      SUM(app = 'stagerig') AS stagerig, SUM(app = 'vstenv') AS vstenv, SUM(stars <= 2) AS low, MAX(day) AS newest
+      FROM plugin_ratings GROUP BY format, lower(name) ORDER BY n DESC LIMIT 5000`))
+    .map ((x) => ({ format: x.format, name: x.name, vendor: x.vendor || '', stars: Math.round (x.a * 10) / 10, ratings: x.n,
+                    stagerig: x.stagerig || 0, vstenv: x.vstenv || 0, low: x.low || 0, newest: x.newest }));
+  const recent = await all ('SELECT day, app, appVersion, format, name, stars FROM plugin_ratings ORDER BY day DESC, rowid DESC LIMIT 40');
+  return json ({ ratings: totals.ratings || 0, computers: totals.computers || 0, plugins: plugins, rated: totals.plugins || 0,
+                 byApp: { stagerig: totals.stagerig || 0, vstenv: totals.vstenv || 0 }, week: totals.week || 0, spread, recent });
+}
+
 async function adminPlayers (request, env) {
   await needAdmin (request, env);
   const app = new URL (request.url).searchParams.get ('app') || 'stagerig';
@@ -1613,6 +1634,7 @@ const routes = [
   ['GET',    /^\/v1\/admin\/autologs$/,              (q, e) => adminAutoLogs (q, e)],
   ['GET',    /^\/v1\/admin\/compat\/said$/,          (q, e) => adminCompatSaid (q, e)],
   ['GET',    /^\/v1\/admin\/players$/,               (q, e) => adminPlayers (q, e)],
+  ['GET',    /^\/v1\/admin\/ratings$/,               (q, e) => adminRatings (q, e)],
   ['GET',    /^\/v1\/admin\/reports$/,               (q, e) => adminReports (q, e)],
   ['DELETE', /^\/v1\/admin\/reports\/([A-Za-z0-9]+)$/, (q, e, m) => adminDismiss (q, e, m[1])],
   ['GET',    /^\/v1\/admin\/banned$/,                (q, e) => adminBanned (q, e)],

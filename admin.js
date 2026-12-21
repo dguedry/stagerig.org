@@ -142,8 +142,9 @@ async function load() {
     get('/admin/players', null), get('/admin/players?app=vstenv', null),
     get('/sounds?what=everything', { sounds: [] }), get('/recipes', { recipes: [] }),
     get('/admin/scripts', { scripts: [] }), get('/admin/autologs', { items: [] })]);
+  const ratings = await get('/admin/ratings', null);
   data = { said: said.said || [], confirmed: said.confirmed || 0, compat, logs: logs.plugins || [], scripts: scripts.scripts || [], autologs: autologs.items || [], reports: reports.reports || [], banned: banned.banned || [],
-           players, vstenv, sounds: sounds.sounds || [], recipes: recipes.recipes || [] };
+           players, vstenv, sounds: sounds.sounds || [], recipes: recipes.recipes || [], ratings };
   status('');
   render();
 }
@@ -173,7 +174,8 @@ function render() {
     tile(data.logs.reduce((n, l) => n + l.logs, 0), 'logs sent', '#said'),
     tile(data.autologs.length, 'crashed or would not open', '#autologs'),
     tile(data.scripts.length, 'scripts not understood', '#scripts'),
-    tile(data.reports.length, 'flagged in the library', '#reports'));
+    tile(data.reports.length, 'flagged in the library', '#reports'),
+    tile(poorlyRated().length, 'rated poorly (2.5 stars or less)', '#ratings'));
 
   $('said').replaceChildren(...(data.said.length ? data.said.map((x) => el('li', {},
     el('div', {},
@@ -226,6 +228,7 @@ function render() {
     : `${plural(data.compat.computers, 'computer')} shared or answered, ${plural(plugins.length, 'plugin')} and apps.`;
 
   renderAll();
+  renderRatings();
   renderReports();
 
   $('banned').replaceChildren(...(data.banned.length ? data.banned.map((b) => el('li', {},
@@ -248,6 +251,59 @@ function renderAll() {
       el('td', { text: x.works ? String(x.works) : '' }), el('td', { text: x.broken ? String(x.broken) : '' }),
       el('td', { text: [Object.entries(x.problems || {}).map(([k, n]) => `${PROBLEMS[k] || k} ${n}`).join(', '), (x.notes || []).map((n) => `“${n}”`).join(' ')].filter(Boolean).join(' · ') })))));
 }
+
+// ---- Plugin ratings ---------------------------------------------------------------------------
+
+const APP_NAMES = { stagerig: 'StageRig', vstenv: 'VST Environment' };
+const starsOf = (avg) => { const w = Math.round(avg); return '\u2605'.repeat(w) + '\u2606'.repeat(5 - w); };
+const poorlyRated = () => (data.ratings?.plugins || []).filter((x) => x.stars <= 2.5)
+  .sort((a, b) => a.stars - b.stars || b.ratings - a.ratings || a.name.localeCompare(b.name));
+
+// The same weighting as the apps' and the Works page's "best rated": one 5 does not outrank 4.8 from fifty
+function ratingScore(list) {
+  const total = list.reduce((n, x) => n + x.ratings, 0);
+  const mean = total ? list.reduce((n, x) => n + x.stars * x.ratings, 0) / total : 3.5;
+  return (x) => (3 * mean + x.stars * x.ratings) / (3 + x.ratings);
+}
+
+function renderRatings() {
+  const r = data.ratings;
+  if (!r) { $('ratings-summary').textContent = 'The ratings are not available.'; return; }
+  const spread = r.spread.map((n, i) => `${i + 1}\u2605 ${n}`).join(', ');
+  $('ratings-summary').textContent = !r.ratings ? 'Nobody has rated a plugin yet.'
+    : `${plural(r.ratings, 'rating')} of ${plural(r.rated, 'plugin')} from ${plural(r.computers, 'computer')} `
+      + `(StageRig ${r.byApp.stagerig}, VST Environment ${r.byApp.vstenv}); ${r.week} this week. Stars given: ${spread}.`;
+  const poor = poorlyRated();
+  $('ratings-poor').replaceChildren(...(poor.length ? poor.map((x) => el('li', {},
+    el('div', {},
+      el('span', { class: 'reason' }, el('b', { text: x.name }), ` (${x.format}${x.vendor ? ', ' + x.vendor : ''}): ${x.stars.toFixed(1)} from ${plural(x.ratings, 'rating')}`),
+      el('span', { class: 'on', text: [x.low && `${x.low} gave 1 or 2`, x.stagerig && `StageRig ${x.stagerig}`, x.vstenv && `VST Environment ${x.vstenv}`, 'newest ' + formatDate(x.newest)].filter(Boolean).join(' · ') }))))
+    : [el('li', { class: 'empty', text: 'No plugin is rated poorly.' })]));
+
+  const q = $('ratings-search').value.trim().toLowerCase();
+  const score = ratingScore(r.plugins);
+  const how = $('ratings-sort').value;
+  const order = { most: (a, b) => b.ratings - a.ratings, best: (a, b) => score(b) - score(a), worst: (a, b) => score(a) - score(b),
+                  newest: (a, b) => (b.newest || '').localeCompare(a.newest || '') }[how];
+  const rows = r.plugins.filter((x) => !q || `${x.name} ${x.vendor} ${x.format}`.toLowerCase().includes(q))
+    .sort((a, b) => order(a, b) || a.name.localeCompare(b.name));
+  $('ratings-all').replaceChildren(
+    el('thead', {}, el('tr', {}, ...['Plugin', 'Format', 'Maker', 'Stars', 'Average', 'Ratings', 'StageRig', 'VST Environment', '1 or 2', 'Newest'].map((h) => el('th', { text: h })))),
+    el('tbody', {}, ...(rows.length ? rows.slice(0, 300).map((x) => el('tr', { class: x.stars <= 2.5 ? 'bad' : '' },
+      el('td', { text: x.name }), el('td', { text: x.format }), el('td', { text: x.vendor }),
+      el('td', { class: 'stars', text: starsOf(x.stars) }), el('td', { text: x.stars.toFixed(1) }), el('td', { text: String(x.ratings) }),
+      el('td', { text: x.stagerig ? String(x.stagerig) : '' }), el('td', { text: x.vstenv ? String(x.vstenv) : '' }),
+      el('td', { text: x.low ? String(x.low) : '' }), el('td', { text: formatDate(x.newest) })))
+      : [el('tr', {}, el('td', { colspan: '10', text: r.plugins.length ? 'Nothing matches this search.' : 'No ratings yet.' }))])));
+
+  $('ratings-recent').replaceChildren(...(r.recent.length ? r.recent.map((x) => el('li', {},
+    el('div', {},
+      el('span', { class: 'reason' }, el('b', { text: x.name }), ` (${x.format}): ${starsOf(x.stars)} ${x.stars}`),
+      el('span', { class: 'on', text: `${formatDate(x.day)} · ${APP_NAMES[x.app] || x.app} ${x.appVersion}` }))))
+    : [el('li', { class: 'empty', text: 'No ratings yet.' })]));
+}
+$('ratings-search').addEventListener('input', () => data && renderRatings());
+$('ratings-sort').addEventListener('change', () => data && renderRatings());
 
 function renderReports() {
   const byId = new Map(data.sounds.map((s) => [s.id, s]));

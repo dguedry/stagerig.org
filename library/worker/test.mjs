@@ -640,6 +640,15 @@ else console.log ('  (signing in by email is not set up here: skipped)');
   r = await call ('GET', '/v1/compat');
   const listed = r.data.plugins.find ((x) => x.name.toLowerCase() === plugin.toLowerCase() && x.format === 'VST3');
   ok (!listed || (listed.stars === 3 && listed.ratings === 3), 'the Works page has the stars beside the votes');
+  r = await call ('GET', '/v1/admin/ratings');
+  ok (r.status === 401 || r.status === 403, 'only admins see the ratings in detail');
+  if (admin.admin) {
+    r = await call ('GET', '/v1/admin/ratings', { token: admin.token });
+    const row = r.data.plugins?.find ((x) => x.name.toLowerCase() === plugin.toLowerCase() && x.format === 'VST3');
+    ok (r.status === 200 && row && row.ratings === 3 && row.stagerig === 1 && row.vstenv === 2 && r.data.spread.length === 5
+        && r.data.recent.some ((x) => x.name.toLowerCase() === plugin.toLowerCase()), 'an admin sees every rated plugin, by app, and the newest ratings');
+    ok (!JSON.stringify (r.data).includes (machine) && !('install' in (r.data.recent[0] || {})), 'and no computer behind any of them');
+  }
   r = await rate ('stagerig', rig, { stars: 0 });
   ok (r.status === 200 && r.data.ratings === 2 && r.data.stars === 3.5, 'a rating can be taken back');
   await rate ('vstenv', machine, { stars: 0 });

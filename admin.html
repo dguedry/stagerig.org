@@ -7,7 +7,7 @@
 <title>Admin: StageRig</title>
 <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css?v=7">
-<link rel="stylesheet" href="library.css?v=13">
+<link rel="stylesheet" href="library.css?v=15">
 </head>
 <body>
 
@@ -108,6 +108,31 @@
       <p class="admin-note"><b>Sharing what works:</b> <span id="sharing">Counting&hellip;</span></p>
     </section>
 
+    <section class="admin-panel" id="ratings">
+      <h3>Plugin ratings (StageRig and VST Environment)</h3>
+      <p class="admin-note">1 to 5 stars, one per computer and plugin, from computers whose update check reached the
+        library in the last 30 days. Nobody's name or computer is shown.</p>
+      <p class="admin-note" id="ratings-summary">Counting&hellip;</p>
+      <h4>Rated poorly</h4>
+      <p class="admin-note">An average of 2.5 or less: often a plugin that does not work well here rather than a poor plugin.</p>
+      <ul class="reports" id="ratings-poor"></ul>
+      <h4>Every rated plugin</h4>
+      <div class="lib-bar">
+        <label class="search"><span class="visually-hidden">Search ratings</span>
+          <input id="ratings-search" type="search" placeholder="Search by plugin or maker" autocomplete="off"></label>
+        <label class="sort">Sort
+          <select id="ratings-sort">
+            <option value="most">Most rated</option>
+            <option value="best">Best rated</option>
+            <option value="worst">Worst rated</option>
+            <option value="newest">Newest rating</option>
+          </select></label>
+      </div>
+      <div class="admin-table"><table id="ratings-all"></table></div>
+      <h4>Newest ratings</h4>
+      <ul class="reports" id="ratings-recent"></ul>
+    </section>
+
     <section class="admin-panel">
       <h3>Every plugin and app shared</h3>
       <label class="search"><span class="visually-hidden">Search</span>
@@ -138,6 +163,6 @@
 </main>
 
 <footer class="foot" id="site-footer"></footer>
-<script type="module" src="admin.js?v=6"></script>
+<script type="module" src="admin.js?v=7"></script>
 </body>
 </html>
