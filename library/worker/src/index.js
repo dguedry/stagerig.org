@@ -1439,6 +1439,10 @@ async function compatTotals (env, min, notes = false) {
     else { e.broken += x.n; if (x.problem) e.problems[x.problem] = (e.problems[x.problem] || 0) + x.n; }
     if (!e.version || (x.version && x.version > e.version)) e.version = x.version || e.version;
   }
+  for (const x of await ratingTotals (env).catch (() => [])) {
+    const e = out.get (key (x.format, x.name));
+    if (e) Object.assign (e, { stars: x.stars, ratings: x.ratings });
+  }
   for (const e of out.values()) {
     const fix = fixFor (e.format === 'App' ? 'APP' : e.format, e.name);
     if (fix) e.fix = { status: fix.status, version: fix.fixedIn, note: fix.note, ...(fix.issue ? { issue: fix.issue } : {}) };
@@ -1475,6 +1479,60 @@ async function publicFixes (env) {
   return (await vstenvFixes (env).catch (() => [])).map ((f) => ({
     name: f.title || f.names[0], names: f.names, formats: f.formats.map ((x) => x === 'APP' ? 'App' : x), status: f.status,
     version: f.fixedIn, note: f.note, ...(f.issue ? { issue: f.issue } : {}) }));
+}
+
+// Stars, 1 to 5, for a plugin: from StageRig (its own plugins and the Windows ones
+// VST Environment bridges) and from VST Environment. One per computer and plugin;
+// 0 takes it back. No sign-in: the computer must have checked in, as for a vote.
+const RATING_FORMATS = ['VST2', 'VST3', 'CLAP', 'LV2'];
+const RATINGS_A_DAY_EACH = 200, RATINGS_A_DAY = 50000;
+
+async function ratingInstall (env, app, id) {
+  if (app === 'vstenv') return compatInstall (env, id);
+  const since = new Date (Date.now() - 30 * 86400000).toISOString().slice (0, 10);
+  const counted = (await keyed (env, 'install:' + id)).slice (0, 32);
+  if (!await env.DB.prepare ("SELECT 1 FROM checkins WHERE install = ? AND app = 'stagerig' AND day >= ?").bind (counted, since).first())
+    throw new Fail (403, 'This computer has not checked in');
+  return (await keyed (env, 'stagerig:rating:' + id)).slice (0, 32);
+}
+
+async function ratePlugin (request, env) {
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const app = String (body.app || '').toLowerCase(), id = String (body.id || '').toLowerCase(), appVersion = String (body.v || '');
+  if (!CHECKIN_APPS.includes (app) || !/^[0-9a-f]{32}$/.test (id) || !/^[0-9][0-9.]{0,19}$/.test (appVersion))
+    throw new Fail (400, 'Not a rating StageRig or VST Environment sends');
+  const format = String (body.format || '').toUpperCase(), name = compatText (body.name, 80);
+  if (!RATING_FORMATS.includes (format) || !name) throw new Fail (400, 'Which plugin?');
+  const stars = Number (body.stars);
+  if (!Number.isInteger (stars) || stars < 0 || stars > 5) throw new Fail (400, 'stars is 1 to 5, or 0 to take it back');
+  const install = await ratingInstall (env, app, id), day = now().slice (0, 10);
+  const forget = env.DB.prepare ('DELETE FROM plugin_ratings WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name);
+  if (stars === 0) { await forget.run(); return json ({ ok: true, ...(await ratingOf (env, format, name)) }); }
+  const mine = await env.DB.prepare ('SELECT COUNT(*) AS n FROM plugin_ratings WHERE install = ? AND day = ?').bind (install, day).first();
+  if ((mine?.n || 0) >= RATINGS_A_DAY_EACH) throw new Fail (429, 'Enough for today');
+  const all = await env.DB.prepare ('SELECT COUNT(*) AS n FROM plugin_ratings WHERE day = ?').bind (day).first();
+  if ((all?.n || 0) >= RATINGS_A_DAY) throw new Fail (503, 'Too many ratings today');
+  await env.DB.batch ([forget,
+    env.DB.prepare ('INSERT INTO plugin_ratings (install, app, format, name, vendor, stars, appVersion, day) VALUES (?,?,?,?,?,?,?,?)')
+      .bind (install, app, format, name, compatText (body.vendor, 60), stars, appVersion, day)]);
+  return json ({ ok: true, ...(await ratingOf (env, format, name)) });
+}
+
+async function ratingOf (env, format, name) {
+  const r = await env.DB.prepare ('SELECT AVG(stars) AS a, COUNT(*) AS n FROM plugin_ratings WHERE format = ? AND lower(name) = lower(?)').bind (format, name).first();
+  return { stars: r?.n ? Math.round (r.a * 10) / 10 : 0, ratings: r?.n || 0 };
+}
+
+// Every rated plugin: its average (one decimal) and how many rated it.
+async function ratingTotals (env) {
+  const rows = (await env.DB.prepare (
+    `SELECT format, MIN(name) AS name, MAX(vendor) AS vendor, AVG(stars) AS a, COUNT(*) AS n
+     FROM plugin_ratings GROUP BY format, lower(name) ORDER BY n DESC LIMIT 5000`).all()).results || [];
+  return rows.map ((x) => ({ format: x.format, name: x.name, vendor: x.vendor || '', stars: Math.round (x.a * 10) / 10, ratings: x.n }));
+}
+
+async function ratingList (request, env) {
+  return json ({ ratings: await ratingTotals (env) }, 200, { 'Cache-Control': 'public, max-age=300' });
 }
 
 async function compatList (request, env) {
@@ -1545,6 +1603,8 @@ const routes = [
   ['GET',    /^\/v1\/compat$/,                       (q, e) => compatList (q, e)],
   ['POST',   /^\/v1\/compat\/log$/,                  (q, e) => autoLog (q, e)],
   ['POST',   /^\/v1\/compat\/vote$/,                 (q, e) => compatVote (q, e)],
+  ['POST',   /^\/v1\/ratings$/,                      (q, e) => ratePlugin (q, e)],
+  ['GET',    /^\/v1\/ratings$/,                      (q, e) => ratingList (q, e)],
   ['POST',   /^\/v1\/scripts$/,                      (q, e) => psScripts (q, e)],
   ['GET',    /^\/v1\/admin\/scripts$/,               (q, e) => adminScripts (q, e)],
   ['POST',   /^\/v1\/dev\/notify-fixed$/,           (q, e) => devNotifyFixed (q, e)],

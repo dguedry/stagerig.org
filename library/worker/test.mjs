@@ -612,6 +612,38 @@ else console.log ('  (signing in by email is not set up here: skipped)');
   ok (r.status === 200, 'a vote can be taken back');
   r = await call ('POST', '/v1/compat/vote', { body: { id: other, v: '0.1.206', distro: 'arch', format: 'VST3', name: 'C:\\x\\y.vst3', verdict: 'works' } });
   ok (r.status === 400, 'a path is not a plugin name');
+
+  // Stars for a plugin, from either app, no sign-in
+  const rate = (app, id, body) => call ('POST', '/v1/ratings', { body: { app, id, v: '0.1.210', format: 'VST3', name: plugin, ...body } });
+  r = await rate ('vstenv', stranger, { stars: 4 });
+  ok (r.status === 403, 'a computer that never checked in cannot rate');
+  r = await rate ('vstenv', machine, { stars: 6 });
+  ok (r.status === 400, 'stars are 1 to 5');
+  r = await rate ('vstenv', machine, { stars: 4, format: 'AU' });
+  ok (r.status === 400, 'a format StageRig or VST Environment plays');
+  r = await rate ('vstenv', machine, { stars: 5 });
+  ok (r.status === 200 && r.data.ratings === 1 && r.data.stars === 5, 'a computer rates a plugin and hears the average back');
+  r = await rate ('vstenv', machine, { stars: 3, name: plugin.toUpperCase() });
+  ok (r.status === 200 && r.data.ratings === 1 && r.data.stars === 3, 'and changes it: one rating per computer, the name in any case');
+  r = await rate ('vstenv', other, { stars: 4, vendor: 'Test Maker' });
+  ok (r.status === 200 && r.data.ratings === 2 && r.data.stars === 3.5, 'another computer: the average of the two');
+  const rig = (stamp.toString (16) + 'd'.repeat (32)).slice (0, 32);
+  r = await rate ('stagerig', rig, { stars: 2 });
+  ok (r.status === 403, 'StageRig too: only once it has checked in');
+  await call ('GET', `/v1/latest?v=0.1.210&id=${rig}&distro=ubuntu`);
+  r = await rate ('stagerig', rig, { stars: 2 });
+  ok (r.status === 200 && r.data.ratings === 3 && r.data.stars === 3, 'a StageRig computer rates the same plugin, counted with the rest');
+  r = await call ('GET', '/v1/ratings');
+  const rated = r.data?.ratings?.find ((x) => x.name.toLowerCase() === plugin.toLowerCase() && x.format === 'VST3');
+  ok (r.status === 200 && rated && rated.stars === 3 && rated.ratings === 3 && rated.vendor === 'Test Maker', 'everyone reads the averages');
+  ok (!JSON.stringify (r.data).includes (machine) && !JSON.stringify (r.data).includes (rig), 'and never who gave them');
+  r = await call ('GET', '/v1/compat');
+  const listed = r.data.plugins.find ((x) => x.name.toLowerCase() === plugin.toLowerCase() && x.format === 'VST3');
+  ok (!listed || (listed.stars === 3 && listed.ratings === 3), 'the Works page has the stars beside the votes');
+  r = await rate ('stagerig', rig, { stars: 0 });
+  ok (r.status === 200 && r.data.ratings === 2 && r.data.stars === 3.5, 'a rating can be taken back');
+  await rate ('vstenv', machine, { stars: 0 });
+  await rate ('vstenv', other, { stars: 0 });
   if (admin.admin) {
     await vote (machine, { verdict: 'broken', problem: 'other', note: 'Crackles at C:\\Users\\me 64 samples' });
     r = await call ('GET', '/v1/admin/compat', { token: admin.token });
