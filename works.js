@@ -59,9 +59,28 @@ function withFixes(plugins, fixes) {
   return out;
 }
 
+// Best rated: the average pulled toward everyone's mean until enough people rated it, so one
+// 5 does not outrank 4.8 from fifty; nobody rated it: the mean (neither good nor poor).
+// The same reckoning as VST Environment's and StageRig's own "best rated first".
+const RANK_WEIGHT = 3;
+function ranked(list) {
+  const rated = list.filter((x) => x.ratings);
+  const total = rated.reduce((n, x) => n + x.ratings, 0);
+  const mean = total ? rated.reduce((n, x) => n + x.stars * x.ratings, 0) / total : 3.5;
+  const score = (x) => x.ratings ? (RANK_WEIGHT * mean + x.stars * x.ratings) / (RANK_WEIGHT + x.ratings) : mean;
+  return list.slice().sort((a, b) => score(b) - score(a) || (b.ratings || 0) - (a.ratings || 0));
+}
+
+function sorted(list) {
+  const how = $('sort').value;
+  if (how === 'stars') return ranked(list);
+  if (how === 'name') return list.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+  return list.slice().sort((a, b) => (b.installs || 0) - (a.installs || 0) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+}
+
 function render() {
   const q = $('search').value.trim().toLowerCase();
-  const shown = items.filter((x) => (kind === 'all' || (kind === 'known' ? x.fix?.status === 'known' : (kind === 'programs') === (x.format === 'App')))
+  const shown = sorted(items).filter((x) => (kind === 'all' || (kind === 'known' ? x.fix?.status === 'known' : (kind === 'programs') === (x.format === 'App')))
     && (!q || `${x.name} ${x.vendor} ${x.format} ${x.also || ''} ${x.fix ? x.fix.note : ''}`.toLowerCase().includes(q)));
   $('list').replaceChildren(...shown.slice(0, limit).map(card));
   $('more').hidden = shown.length <= limit;
@@ -83,6 +102,7 @@ for (const b of document.querySelectorAll('#kinds button')) b.addEventListener('
 const linked = document.querySelector(`#kinds button[data-kind="${CSS.escape(location.hash.slice(1) === 'apps' ? 'programs' : location.hash.slice(1))}"]`);
 if (linked) choose(linked, false);
 $('search').addEventListener('input', () => { limit = PAGE; render(); });
+$('sort').addEventListener('change', () => { limit = PAGE; render(); });
 $('more').addEventListener('click', () => { limit += PAGE; render(); });
 
 try {
