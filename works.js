@@ -26,11 +26,14 @@ function card(x) {
       x.broken ? `, ${x.broken} ${x.broken === 1 ? 'says' : 'say'} it does not` + (top ? ` (most often: ${PROBLEMS[top[0]] || top[0]})` : '') : '',
       x.brokenBefore ? `; ${x.brokenBefore} said it did not before the fix` : ''));
   }
-  if (x.ratings) {
-    // Stars people gave it in StageRig or VST Environment, 1 to 5
-    const whole = Math.round(x.stars);
-    lines.push(el('p', { class: 'tally' }, el('span', { class: 'stars', title: `${x.stars} of 5` }, '\u2605'.repeat(whole) + '\u2606'.repeat(5 - whole)),
-      ` ${x.stars.toFixed(1)} from ${plural(x.ratings, 'rating')}`));
+  if (!app) {
+    // Stars people gave it in StageRig or VST Environment, 1 to 5; every plugin's card has the line, rated or not
+    const whole = x.ratings ? Math.round(x.stars) : 0;
+    lines.push(x.ratings
+      ? el('p', { class: 'tally rating' }, el('span', { class: 'stars', title: `${x.stars} of 5` }, '\u2605'.repeat(whole) + '\u2606'.repeat(5 - whole)),
+          ` ${x.stars.toFixed(1)} from ${plural(x.ratings, 'rating')}`)
+      : el('p', { class: 'tally rating none', title: "Rate it with VST Environment's Works? button, or Rate... in StageRig's Plugins window" },
+          el('span', { class: 'stars' }, '\u2606'.repeat(5)), ' Not rated yet'));
   }
   if (x.fix) {
     const issue = x.fix.issue ? el('a', { href: `https://github.com/dguedry/vstenv/issues/${x.fix.issue}` }, `#${x.fix.issue}`) : null;

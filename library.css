@@ -204,3 +204,6 @@ button.button.star.on { border-color: var(--amber); color: var(--amber); }
 .lib-bar .sort select:focus { outline: none; border-color: var(--amber); }
 .admin-panel h4 { font-size: 16px; font-weight: 600; margin: 20px 0 6px; color: var(--soft); }
 .admin-table td.stars { color: var(--amber); letter-spacing: 1px; white-space: nowrap; }
+.sound .tally.rating .stars { letter-spacing: 1px; }
+.sound .tally.rating.none { color: #7f93a8; }
+.sound .tally.rating.none .stars { color: #4d6177; font-weight: 400; }
