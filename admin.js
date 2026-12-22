@@ -242,10 +242,10 @@ function renderAll() {
   const q = $('search').value.trim().toLowerCase();
   const rows = (data.compat?.plugins || []).filter((x) => !q || `${x.name} ${x.vendor} ${x.format}`.toLowerCase().includes(q))
     .sort((a, b) => (b.fails + b.broken) - (a.fails + a.broken) || b.computers - a.computers || a.name.localeCompare(b.name));
-  $('all-status').textContent = `${rows.length} shown` + (rows.length > 200 ? ', the first 200 listed. Search to narrow it.' : '.');
+  $('all-status').textContent = `${rows.length} shown.`;
   $('all').replaceChildren(
     el('thead', {}, el('tr', {}, ...['Plugin or app', 'Format', 'Maker', 'Version', 'Computers', 'Starts', 'Works', 'Does not', 'What they say'].map((h) => el('th', { text: h })))),
-    el('tbody', {}, ...rows.slice(0, 200).map((x) => el('tr', { class: x.fails + x.broken ? 'bad' : '' },
+    el('tbody', {}, ...rows.map((x) => el('tr', { class: x.fails + x.broken ? 'bad' : '' },
       el('td', { text: x.name }), el('td', { text: x.format }), el('td', { text: x.vendor || '' }), el('td', { text: x.version || '' }),
       el('td', { text: String(x.computers) }), el('td', { text: x.installs ? `${x.loads} of ${x.installs}` : '' }),
       el('td', { text: x.works ? String(x.works) : '' }), el('td', { text: x.broken ? String(x.broken) : '' }),
@@ -289,7 +289,7 @@ function renderRatings() {
     .sort((a, b) => order(a, b) || a.name.localeCompare(b.name));
   $('ratings-all').replaceChildren(
     el('thead', {}, el('tr', {}, ...['Plugin', 'Format', 'Maker', 'Stars', 'Average', 'Ratings', 'StageRig', 'VST Environment', '1 or 2', 'Newest'].map((h) => el('th', { text: h })))),
-    el('tbody', {}, ...(rows.length ? rows.slice(0, 300).map((x) => el('tr', { class: x.stars <= 2.5 ? 'bad' : '' },
+    el('tbody', {}, ...(rows.length ? rows.map((x) => el('tr', { class: x.stars <= 2.5 ? 'bad' : '' },
       el('td', { text: x.name }), el('td', { text: x.format }), el('td', { text: x.vendor }),
       el('td', { class: 'stars', text: starsOf(x.stars) }), el('td', { text: x.stars.toFixed(1) }), el('td', { text: String(x.ratings) }),
       el('td', { text: x.stagerig ? String(x.stagerig) : '' }), el('td', { text: x.vstenv ? String(x.vstenv) : '' }),
