@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why one Windows plugin works on Linux and the next one doesn't: VST Environment</title>
+<meta name="description" content="Windows has several ways of doing the same job, from different decades. Each plugin uses the one from the year it was written. That is why one works on Linux and the next needs a fix, and why one fix helps many plugins.">
+<link rel="canonical" href="https://stagerig.org/layers.html">
+<meta property="og:title" content="Why one Windows plugin works on Linux and the next one doesn't">
+<meta property="og:description" content="Windows keeps every way of doing a job it ever had. Each plugin uses the one from its own year.">
+<meta property="og:image" content="https://stagerig.org/assets/img/social.jpg">
+<meta property="og:url" content="https://stagerig.org/layers.html">
+<meta property="og:type" content="article">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#05101c">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/img/icon-256.png">
+<link rel="preload" href="assets/fonts/montserrat.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="library.css?v=16">
+<style>
+  .layers .prose { max-width: 44em; margin-top: 36px; }
+  .layers .prose h3 { font-size: 22px; font-weight: 600; margin: 40px 0 12px; }
+  .layers .prose p { color: var(--soft); font-size: 17px; }
+  .layers .prose p b { color: var(--text); }
+  .layers table { width: 100%; border-collapse: collapse; margin: 18px 0 8px; font-size: 16px; }
+  .layers th, .layers td { text-align: left; vertical-align: top; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .layers th { font-weight: 600; color: var(--text); }
+  .layers td { color: var(--soft); }
+  .layers td.n { text-align: right; color: var(--text); white-space: nowrap; }
+  .layers .features { margin-top: 18px; }
+  @media (max-width: 640px) {
+    .layers tr { display: grid; grid-template-columns: 1fr auto auto; border-bottom: 1px solid var(--line); }
+    .layers th, .layers td { border: 0; padding: 10px 8px 4px; font-size: 15px; }
+    .layers td:last-child { grid-column: 1 / -1; padding-top: 0; padding-bottom: 12px; }
+    .layers th:last-child { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top" id="site-header">
+  <noscript><a class="brand" href="index.html">StageRig</a>
+    <nav aria-label="Sections"><a href="index.html#vstenv">VST Environment</a><a href="works.html">What works</a><a href="library.html">Sounds</a><a href="index.html#start">Get started</a></nav></noscript>
+</header>
+<script src="site.js?v=3"></script>
+
+<main id="main">
+
+<section class="product layers" id="layers">
+  <div class="intro">
+    <p class="eyebrow">VST Environment</p>
+    <h2>Why one Windows plugin works and the next one doesn't</h2>
+    <p class="lede">Windows has several ways of doing the same job, from
+      different decades, and it keeps all of them. Each plugin uses the ones
+      that were current when it was written. On Linux, every one of those
+      ways has to be rebuilt, one at a time.</p>
+  </div>
+
+  <div class="prose">
+    <p>Windows plugins run on Linux through <b>Wine</b>, a free project that
+      has been rebuilding Windows' building blocks since 1993 without any
+      Windows code. <a href="index.html#vstenv">VST Environment</a> sets Wine
+      up for music and adds the fixes plugins still need. People often ask why
+      a plugin from one company works perfectly while its neighbour in the
+      same folder shows a black window. The answer is almost always: the two
+      were built on different generations of Windows.</p>
+
+    <h3>Four ways to draw a window</h3>
+    <p>Drawing a knob on the screen sounds like one job. On Windows it is at
+      least four, each added on top of the last. VST Environment carries
+      62 small fixes to Wine today; this is where the drawing ones landed.</p>
+
+    <table>
+      <thead>
+        <tr><th scope="col">Way of drawing</th><th scope="col">Since</th><th scope="col" class="n">Fixes</th><th scope="col">What needed them</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>GDI, the original</td><td>1985</td><td class="n">4</td><td>Menus, windows that flashed black after resizing, a web tab that stayed stuck</td></tr>
+        <tr><td>DXGI, the link to the graphics card</td><td>2006</td><td class="n">2</td><td>An amp plugin's window that went blurry after resizing</td></tr>
+        <tr><td>Direct2D and DirectWrite, smooth shapes and text</td><td>2009</td><td class="n">9</td><td>Smeared readouts, black patches, text boxes that showed no text</td></tr>
+        <tr><td>DirectComposition, layered windows</td><td>2012</td><td class="n">10</td><td>Steinberg's newer windows, and plugins built with JUCE&nbsp;8</td></tr>
+      </tbody>
+    </table>
+    <p>None of the old ways was ever switched off. A plugin from 2006 still
+      draws with GDI, and Wine has handled GDI well for many years, which is
+      why so many older plugins simply work. The newest way is the one Wine
+      has had the least time with.</p>
+
+    <h3>One toolkit change, a year of work</h3>
+    <p>Most plugin companies don't draw windows themselves. They use a
+      toolkit, and the most common one for plugins is JUCE. In 2024, JUCE&nbsp;8
+      moved its drawing from GDI to Direct2D and DirectComposition, the two
+      newest rows above. Every company that updated to it moved with it, on
+      the same day, without changing anything visible on Windows.</p>
+    <p>On Linux that one decision showed up as a long list of separate
+      problems: Spitfire's players that wouldn't take clicks, Minimal Audio's
+      effects with smeared readouts and black patches, a sample player whose
+      search box couldn't be typed in. Each was one missing piece of the same
+      two layers.</p>
+
+    <h3>It isn't only drawing</h3>
+    <p>The same pattern repeats everywhere a program meets Windows.</p>
+  </div>
+
+  <ul class="features">
+    <li>
+      <h3>Two built-in web browsers</h3>
+      <p>Some plugins show web pages inside their window: a store, a sign-in,
+        a preset browser. Older ones use the Internet Explorer engine; newer
+        ones use WebView2, which is the Edge browser. Both are still in
+        Windows, and each needed its own work.</p>
+    </li>
+    <li>
+      <h3>Five kinds of installer</h3>
+      <p>Windows Installer (MSI), WiX bundles, InstallAware, Inno Setup, and
+        PowerShell scripts. Each company picked one years ago. One of them
+        hit a Wine bug only when a product had more than 65,535 text
+        entries.</p>
+    </li>
+    <li>
+      <h3>Runtimes in every year</h3>
+      <p>Programs bring the version of Microsoft's C++ runtime they were
+        built with, and an installer may replace a newer one with an old one.
+        Others need .NET, or a piece of the Windows&nbsp;10 app system just
+        to read the calendar.</p>
+    </li>
+    <li>
+      <h3>Two answers to one question</h3>
+      <p>&ldquo;Am I online?&rdquo; has an old Windows answer and a newer one.
+        Korg's software asks the old way, programs built with Qt ask the new
+        way. Each needed its own fix before it stopped saying there was no
+        internet.</p>
+    </li>
+  </ul>
+
+  <div class="prose">
+    <h3>Why this is also good news</h3>
+    <p>Keeping every old way is the reason a plugin from 2008 still opens
+      on Windows today, and it is also why it opens on Linux: the older layers
+      are the best-rebuilt ones. The cost is that a program's age decides
+      which layer it lands on, and the newest layers are always the least
+      finished.</p>
+    <p>The good part is that a fix belongs to a layer, not to one plugin.
+      When the Direct2D fix for one compressor's readout went in, it fixed every
+      other plugin that drew the same way. When a fix to the installer
+      landed, every product using that installer started installing. Each
+      problem you <a href="works.html">report</a> moves a whole layer forward,
+      for every company that built on it.</p>
+    <p>Where we can, the evidence goes back to the Wine project too, so the
+      fix eventually reaches everyone who uses Wine and not only this
+      app.</p>
+  </div>
+
+  <p class="rig-note">The numbers are the fixes VST Environment carries on top
+    of Wine 11.17 in December 2026. Each one is listed, with what it fixes, in
+    <a href="https://github.com/dguedry/vstenv/tree/main/patches/wine">the source on GitHub</a>.
+    Many vanish as the same fix arrives in Wine itself.</p>
+</section>
+
+</main>
+
+<footer class="foot" id="site-footer">
+  <noscript><p>Free software under the GPL-3.0. <a href="works.html">Which Windows plugins work</a> · <a href="library.html">Sounds players share</a></p></noscript>
+</footer>
+
+</body>
+</html>

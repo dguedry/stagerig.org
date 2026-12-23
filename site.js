@@ -32,6 +32,7 @@
         '<a href="works.html">Which Windows plugins work</a>' +
         '<a href="library.html">Sounds players share</a>' +
         '<a href="library.html#recipes">Recipes for Windows plugins</a>' +
+        '<a href="layers.html">Why one plugin works and the next doesn\'t</a>' +
         '<a href="' + to ('about') + '">About</a>' +
         '<a href="' + to ('why') + '">Why Linux</a>' +
       '</nav>' +
