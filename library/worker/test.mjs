@@ -2,8 +2,9 @@
 // (DEV_FAKE_GOOGLE=1 in .dev.vars, so sign-ins are plain JSON):
 //
 //   wrangler d1 migrations apply stagerig-library --local
-//   wrangler dev --var DEV_FAKE_MAIL:1 --var DEV_LATEST:9.9.9     (in another terminal; the variables are for
-//                                   the email sign-in checks and the update check, which then asks GitHub nothing)
+//   wrangler dev --var DEV_FAKE_MAIL:1 --var DEV_LATEST:9.9.9 --var DEV_LATEST_VSTENV:0.1.300
+//                                  (in another terminal; the variables are for the email sign-in checks and the
+//                                   update checks, which then ask GitHub nothing; "does not work" needs 0.1.300)
 //   node test.mjs
 //
 // Admin checks need the test admin in the local database first:
@@ -584,13 +585,17 @@ else console.log ('  (signing in by email is not set up here: skipped)');
   }
 
   // What people say, with no sign-in
-  const vote = (id, body) => call ('POST', '/v1/compat/vote', { body: { id, v: '0.1.206', distro: 'fedora', format: 'VST3', name: plugin, ...body } });
+  const vote = (id, body) => call ('POST', '/v1/compat/vote', { body: { id, v: '0.1.300', distro: 'fedora', format: 'VST3', name: plugin, ...body } });
   r = await vote (stranger, { verdict: 'works' });
   ok (r.status === 403, 'a computer that never checked in cannot vote');
   r = await vote (machine, { verdict: 'maybe' });
   ok (r.status === 400, 'a vote is works, broken or none');
   r = await vote (machine, { verdict: 'broken', problem: 'bored' });
   ok (r.status === 400, 'a problem comes from the list');
+  r = await vote (machine, { verdict: 'broken', problem: 'crash', v: '0.1.206' });
+  ok (r.status === 409 && /0\.1\.300 is out\. Update first/.test (r.data.error || ''), '"does not work" from an older version: update first');
+  r = await vote (machine, { verdict: 'works', v: '0.1.206' });
+  ok (r.status === 200, '"works" from an older version still counts');
   r = await vote (machine, { verdict: 'broken', problem: 'other', note: 'Crackles at C:\\Users\\me 64 samples' });
   ok (r.status === 200, 'a computer says a plugin is broken, in its own words');
   r = await vote (machine, { verdict: 'works', name: plugin.toUpperCase() });
@@ -664,7 +669,10 @@ else console.log ('  (signing in by email is not set up here: skipped)');
 
   // fixes.json (wrangler dev --var 'DEV_VSTENV_FIXES:{"fixes":[{"names":["Fix Test Synth"],"status":"fixed","fixed_in":"0.1.300","note":"n","issue":7},{"names":["Known Test Synth"],"formats":["VST2"],"status":"known","note":"k"}]}')
   if (admin.admin) {
-    await call ('POST', '/v1/compat/vote', { body: { id: machine, v: '0.1.206', distro: 'fedora', format: 'VST3', name: 'Fix Test Synth', verdict: 'broken', problem: 'display' } });
+    // an answer from before the fix (sent when that version was the newest; older ones are refused now)
+    await call ('POST', '/v1/compat/vote', { body: { id: machine, v: '0.1.300', distro: 'fedora', format: 'VST3', name: 'Fix Test Synth', verdict: 'broken', problem: 'display' } });
+    const { execSync } = await import ('node:child_process');
+    execSync ("npx wrangler d1 execute stagerig-library --local --command \"UPDATE compat_votes SET appVersion = '0.1.206' WHERE name = 'Fix Test Synth' AND problem = 'display'\"", { stdio: 'ignore' });
     await call ('POST', '/v1/compat/vote', { body: { id: other, v: '0.1.300', distro: 'arch', format: 'VST3', name: 'Fix Test Synth', verdict: 'broken', problem: 'crash' } });
     await call ('POST', '/v1/compat/vote', { body: { id: other, v: '0.1.300', distro: 'arch', format: 'VST2', name: 'Known Test Synth', verdict: 'works' } });
     r = await call ('GET', '/v1/admin/compat', { token: admin.token });
@@ -712,7 +720,7 @@ else console.log ('  (signing in by email is not set up here: skipped)');
 
   // The log with a "crashes" answer
   {
-    const say = (body) => call ('POST', '/v1/compat/vote', { body: { id: machine, v: '0.1.238', distro: 'fedora', format: 'VST3', name: 'Log Test Synth', verdict: 'broken', ...body } });
+    const say = (body) => call ('POST', '/v1/compat/vote', { body: { id: machine, v: '0.1.300', distro: 'fedora', format: 'VST3', name: 'Log Test Synth', verdict: 'broken', ...body } });
     r = await say ({ verdict: 'works', log: 'must not be kept' });
     ok (r.status === 200 && !r.data.logged, 'a log is never kept with "works"');
     r = await say ({ problem: 'other', note: 'never opens', log: 'kept' });
@@ -740,10 +748,11 @@ else console.log ('  (signing in by email is not set up here: skipped)');
 
   // The log the app sends on its own
   {
-    const send = (body, id = machine) => call ('POST', '/v1/compat/log', { body: { id, v: '0.1.276', distro: 'fedora', format: 'App', name: 'Auto Test ' + stamp, what: 'closed without opening a window', log: 'first', ...body } });
+    const send = (body, id = machine) => call ('POST', '/v1/compat/log', { body: { id, v: '0.1.300', distro: 'fedora', format: 'App', name: 'Auto Test ' + stamp, what: 'closed without opening a window', log: 'first', ...body } });
     r = await send ({}); ok (r.status === 200, 'an automatic log is taken');
     r = await send ({ log: 'x'.repeat (70000) + ' the end\u0007' }); ok (r.status === 200, 'a second one replaces it');
     r = await send ({ log: ' ' }); ok (r.status === 400, 'an empty one is refused');
+    r = await send ({ v: '0.1.276' }); ok (r.status === 400 && /Update first/.test (r.data.error || ''), 'not from an older version: it is updated first');
     r = await send ({ name: 'C:\\x\\y.exe' }); ok (r.status === 400, 'a path is not a name');
     r = await send ({}, 'f'.repeat (32)); ok (r.status === 403, 'a computer that never checked in is refused');
     r = await call ('GET', '/v1/compat');
@@ -762,7 +771,7 @@ else console.log ('  (signing in by email is not set up here: skipped)');
 
   // "Email me when it's fixed" (needs DEV_FAKE_MAIL, and DEV_VSTENV_FIXES as above with --var DEV_LATEST_VSTENV:0.1.300)
   {
-    const broken = (name, extra) => call ('POST', '/v1/compat/vote', { body: { id: machine, v: '0.1.206', distro: 'fedora', format: 'VST3', name, verdict: 'broken', problem: 'crash', ...extra } });
+    const broken = (name, extra) => call ('POST', '/v1/compat/vote', { body: { id: machine, v: '0.1.300', distro: 'fedora', format: 'VST3', name, verdict: 'broken', problem: 'crash', ...extra } });
     r = await broken ('Notify Test Synth', { email: 'not an address' });
     ok (r.status === 400, 'an address that is not one is refused');
     r = await broken ('Notify Test Synth', { email: 'Someone@Example.org' });

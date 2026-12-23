@@ -1146,6 +1146,14 @@ async function compatInstall (env, id) {
   return (await keyed (env, 'vstenv:compat:' + id)).slice (0, 32);
 }
 
+// A "does not work" from a version that is not the newest: often already fixed, and its log
+// describes code that has changed. The person is asked to update and try again first.
+async function outdatedVstenv (env, appVersion) {
+  const latest = await latestVstenv (env).catch (() => null);
+  return latest && versionCompare (appVersion, latest.version) < 0 ? latest.version : '';
+}
+const updateFirst = (v) => `VST Environment ${v} is out. Update first (the Install button at the top of the window), then try it again. If it still does not work, tell us then.`;
+
 async function compatVote (request, env) {
   const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
   const id = String (body.id || '').toLowerCase(), appVersion = String (body.v || ''), distro = String (body.distro || 'linux').toLowerCase();
@@ -1161,6 +1169,7 @@ async function compatVote (request, env) {
   // "Email me when it's fixed": only beside "does not work". The answer replaces the last one, address included.
   const email = verdict === 'broken' && body.email ? String (body.email).trim().toLowerCase() : '';
   if (email && (email.length > 254 || !EMAIL_RE.test (email))) throw new Fail (400, 'That does not look like an email address');
+  if (verdict === 'broken') { const v = await outdatedVstenv (env, appVersion); if (v) throw new Fail (409, updateFirst (v)); }
   const install = await compatInstall (env, id), day = now().slice (0, 10);
   const forget = env.DB.prepare ('DELETE FROM compat_notify WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name);
   const forgetLog = env.DB.prepare ('DELETE FROM compat_logs WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name);
@@ -1234,6 +1243,8 @@ async function autoLog (request, env) {
   if (!COMPAT_FORMATS.includes (format) || !name) throw new Fail (400, 'Which plugin or app?');
   const log = typeof body.log === 'string' ? body.log.replace (/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').slice (-LOG_MAX) : '';
   if (!log.trim()) throw new Fail (400, 'There is no log');
+  // 400, not 409: the app then marks it done for that version instead of trying again at every look
+  { const v = await outdatedVstenv (env, appVersion); if (v) throw new Fail (400, updateFirst (v)); }
   const install = await compatInstall (env, id), at = now(), day = at.slice (0, 10);
   await env.DB.prepare ('DELETE FROM auto_logs WHERE at < ?').bind (new Date (Date.now() - LOG_DAYS * 86400000).toISOString()).run();
   const mine = await env.DB.prepare ('SELECT COUNT(*) AS n FROM auto_logs WHERE install = ? AND at >= ?').bind (install, day).first();
