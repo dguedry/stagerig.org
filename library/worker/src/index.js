@@ -1385,8 +1385,11 @@ async function notifyFixed (env) {
       const what = fix.note ? `\n\nWhat was done: ${fix.note}` : '';
       const text = `You told VST Environment that ${row.name} did not work, and asked to hear when it was fixed.\n\n`
         + `A fix is in VST Environment ${fix.fixedIn}.${what}\n\n`
-        + `To get it: run "flatpak update", then quit VST Environment and start it again. If ${row.name} still does not work, `
-        + `its "Works?" button will ask you again: please say so there.\n\n`
+        + `To get it: run "flatpak update", then quit VST Environment and start it again.\n\n`
+        + `Then please tell us how it went: in VST Environment, press the "Works?" button beside ${row.name} and choose `
+        + `"Yes, it works", or say what is still wrong.`
+        + (['VST2', 'VST3', 'CLAP'].includes (row.format) ? ` You can also give it 1 to 5 stars there, so others know how good it is.` : '')   // vstenv's Works? button gives stars to plugins only
+        + `\n\n`
         + `This is the only mail you will get about it. Your address was kept for this one mail and has now been deleted.\n`;
       try {
         await env.EMAIL.send ({ to: row.email, from: env.MAIL_FROM, subject: `${row.name}: a fix is in VST Environment ${fix.fixedIn}`, text,
