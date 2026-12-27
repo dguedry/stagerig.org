@@ -769,6 +769,63 @@ else console.log ('  (signing in by email is not set up here: skipped)');
     }
   }
 
+  // A question about a report, asked by an admin and answered in the app
+  {
+    const name = 'Ask Test Synth ' + stamp, mine = { id: machine, v: '0.1.300' };
+    const say = (extra) => call ('POST', '/v1/compat/vote', { body: { ...mine, distro: 'fedora', format: 'VST3', name, verdict: 'broken', problem: 'licence', note: 'It says: not activated', ...extra } });
+    await say ({});
+    r = await call ('POST', '/v1/admin/questions', { body: { from: 'said', ref: 1, format: 'VST3', name, question: 'x' } });
+    ok (r.status === 401 || r.status === 403, 'only an admin asks');
+    r = await call ('GET', '/v1/admin/questions'); ok (r.status === 401 || r.status === 403, 'the questions are not public');
+    r = await call ('POST', '/v1/questions', { body: { id: 'f'.repeat (32), v: '0.1.300' } }); ok (r.status === 403, 'a computer that never checked in gets none');
+    r = await call ('POST', '/v1/questions', { body: { id: 'x', v: '0.1.300' } }); ok (r.status === 400, 'nor does something that is not the app');
+    if (admin.admin) {
+      const line = async () => (await call ('GET', '/v1/admin/compat/said', { token: admin.token })).data.said.find ((x) => x.name === name);
+      let x = await line();
+      ok (x && x.note === 'It says: not activated' && x.asked === false, 'what they saw is kept for every kind of problem');
+      const ask = (extra) => call ('POST', '/v1/admin/questions', { token: admin.token, body: { from: 'said', ref: x.ref, format: 'VST3', name, question: 'What does the message say?\r\nThe whole text helps.', ...extra } });
+      r = await ask ({ question: '  ' }); ok (r.status === 400, 'an empty question is refused');
+      r = await ask ({ name: 'Another' }); ok (r.status === 404, 'the row and the name must agree');
+      r = await ask ({ from: 'admins' }); ok (r.status === 400, 'only about a report');
+      r = await ask ({}); const qid = r.data.id; ok (r.status === 201 && /^[0-9a-f]{20}$/.test (qid || ''), 'an admin asks about a report');
+      ok ((await line()).asked === true, 'and the report says so');
+      r = await call ('GET', '/v1/admin/questions', { token: admin.token });
+      let q = r.data.questions?.find ((y) => y.id === qid);
+      ok (q && q.state === 'waiting' && !q.fetched && !('install' in q), 'it waits, with no computer id');
+      r = await call ('POST', '/v1/questions', { body: mine });
+      q = r.data.questions?.find ((y) => y.id === qid);
+      ok (q && q.format === 'VST3' && q.name === name && q.question === 'What does the message say?\nThe whole text helps.', 'the app that reported it gets it');
+      const other = 'b'.repeat (24) + String (stamp).padStart (8, '0');
+      await call ('GET', '/v1/checkin?app=vstenv&v=0.1.300&distro=fedora&id=' + other);
+      r = await call ('POST', '/v1/questions', { body: { ...mine, id: other } });
+      ok (r.status === 200 && r.data.questions.length === 0, 'another computer does not');
+      const answer = (extra, i = qid) => call ('POST', '/v1/questions/' + i, { body: { ...mine, answer: 'Error 28\nenable the adapters', ...extra } });
+      r = await answer ({ id: other }); ok (r.status === 404, 'nor can it answer');
+      r = await answer ({ answer: ' ' }); ok (r.status === 400, 'an empty answer is refused');
+      r = await answer ({}); ok (r.status === 200, 'the answer goes back');
+      r = await answer ({}); ok (r.status === 404, 'once');
+      r = await call ('POST', '/v1/questions', { body: mine }); ok (!r.data.questions.some ((y) => y.id === qid), 'and it is not asked again');
+      r = await call ('GET', '/v1/admin/questions', { token: admin.token });
+      q = r.data.questions?.find ((y) => y.id === qid);
+      ok (q && q.state === 'answered' && q.answer === 'Error 28\nenable the adapters' && q.fetched, 'the admin reads the answer');
+      const second = (await ask ({})).data.id;
+      r = await answer ({ declined: true, answer: 'ignored' }, second); ok (r.status === 200, 'a person may say no');
+      r = await call ('GET', '/v1/admin/questions', { token: admin.token });
+      ok (r.data.questions.find ((y) => y.id === second)?.answer === '', 'and then nothing they typed is kept');
+      await ask ({}); await ask ({}); await ask ({}); r = await ask ({}); ok (r.status === 409, 'not more than three at a time');
+      await say ({ verdict: 'works' });
+      r = await call ('POST', '/v1/questions', { body: mine }); ok (r.data.questions.length === 0, 'saying it works now drops what was still waiting');
+      r = await call ('GET', '/v1/admin/autologs', { token: admin.token });
+      const auto = r.data.items?.find ((y) => y.name === 'Auto Test ' + stamp);
+      r = await call ('POST', '/v1/admin/questions', { token: admin.token, body: { from: 'auto', ref: auto?.ref, format: 'APP', name: auto?.name, question: 'What did you click?' } });
+      ok (r.status === 201, 'a log the app sent can be asked about too');
+      const third = r.data.id;
+      r = await call ('POST', '/v1/questions', { body: mine }); ok (r.data.questions?.[0]?.format === 'App', 'with the app\'s own word for a program');
+      await call ('DELETE', '/v1/admin/questions/' + third, { token: admin.token });
+      r = await call ('POST', '/v1/questions', { body: mine }); ok (r.data.questions.length === 0, 'an admin can take a question back');
+    }
+  }
+
   // "Email me when it's fixed" (needs DEV_FAKE_MAIL, and DEV_VSTENV_FIXES as above with --var DEV_LATEST_VSTENV:0.1.300)
   {
     const broken = (name, extra) => call ('POST', '/v1/compat/vote', { body: { id: machine, v: '0.1.300', distro: 'fedora', format: 'VST3', name, verdict: 'broken', problem: 'crash', ...extra } });

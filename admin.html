@@ -7,7 +7,7 @@
 <title>Admin: StageRig</title>
 <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css?v=7">
-<link rel="stylesheet" href="library.css?v=16">
+<link rel="stylesheet" href="library.css?v=17">
 </head>
 <body>
 
@@ -71,6 +71,13 @@
         An answer from before a fix says so, and leaves the list once someone on the fixed version says it works.</p>
       <ul class="reports" id="said"></ul>
       <p class="admin-note" id="said-confirmed"></p>
+    </section>
+
+    <section class="admin-panel">
+      <h3>Questions to people who reported something (VST Environment)</h3>
+      <p class="admin-note">Asked and answered inside the app. Neither side sees who the other is, so do not ask for a name or an address.
+        Only VST Environment 0.1.329 and later can show a question. Kept for 180 days.</p>
+      <ul class="reports" id="questions"></ul>
     </section>
 
     <section class="admin-panel">
@@ -154,6 +161,16 @@
     </section>
   </div>
 
+  <dialog id="ask-dialog" class="log-dialog ask-dialog">
+    <form id="ask-form">
+      <h3 id="ask-title"></h3>
+      <p class="admin-note">One question at a time gets the best answers. Use plain words: the reader is a musician.</p>
+      <textarea id="ask-text" rows="5" maxlength="500" required aria-labelledby="ask-title"></textarea>
+      <p class="status error" id="ask-error" role="alert" hidden></p>
+      <p class="form-actions"><button class="button" type="submit">Send the question</button>
+        <button class="button quiet" type="button" id="ask-cancel">Cancel</button></p>
+    </form>
+  </dialog>
   <dialog id="log-dialog" class="log-dialog">
     <h3 id="log-title"></h3>
     <pre id="log-text"></pre>
@@ -163,6 +180,6 @@
 </main>
 
 <footer class="foot" id="site-footer"></footer>
-<script type="module" src="admin.js?v=7"></script>
+<script type="module" src="admin.js?v=8"></script>
 </body>
 </html>

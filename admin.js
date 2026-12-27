@@ -18,7 +18,7 @@ const FIX_SAYS = {
   known: () => 'A known problem, listed with a way around it.',
 };
 let session = null, emailRequest = null, emailSignIn = false, googleDrawn = false;
-let data = { said: [], compat: null, logs: [], scripts: [], reports: [], banned: [], players: null, vstenv: null, sounds: [], recipes: [] };
+let data = { said: [], compat: null, logs: [], scripts: [], questions: [], reports: [], banned: [], players: null, vstenv: null, sounds: [], recipes: [] };
 
 const $ = (id) => document.getElementById(id);
 function el(tag, attrs = {}, ...children) {
@@ -142,8 +142,8 @@ async function load() {
     get('/admin/players', null), get('/admin/players?app=vstenv', null),
     get('/sounds?what=everything', { sounds: [] }), get('/recipes', { recipes: [] }),
     get('/admin/scripts', { scripts: [] }), get('/admin/autologs', { items: [] })]);
-  const ratings = await get('/admin/ratings', null);
-  data = { said: said.said || [], confirmed: said.confirmed || 0, compat, logs: logs.plugins || [], scripts: scripts.scripts || [], autologs: autologs.items || [], reports: reports.reports || [], banned: banned.banned || [],
+  const [ratings, questions] = await Promise.all([get('/admin/ratings', null), get('/admin/questions', { questions: [] })]);
+  data = { said: said.said || [], confirmed: said.confirmed || 0, compat, logs: logs.plugins || [], scripts: scripts.scripts || [], autologs: autologs.items || [], questions: questions.questions || [], reports: reports.reports || [], banned: banned.banned || [],
            players, vstenv, sounds: sounds.sounds || [], recipes: recipes.recipes || [], ratings };
   status('');
   render();
@@ -162,6 +162,28 @@ async function showLog(format, name, from = 'compat/logs') {
   } catch (e) { status(e.message, true); }
 }
 
+// ---- Asking the person behind a report (they stay anonymous: the app carries it) ---------------
+
+const questionState = (q) => q.state === 'answered' ? `Answered ${formatDate(q.answered)} from VST Environment ${q.appVersion}`
+  : q.state === 'declined' ? `They chose not to answer (${formatDate(q.answered)})`
+    : q.fetched ? `Asked ${formatDate(q.at)}; their app has it since ${formatDate(q.fetched)}` : `Asked ${formatDate(q.at)}; their app has not picked it up yet`;
+let asking = null;
+const askButton = (from, x, label = 'Ask…') => el('button', { class: 'button quiet small', type: 'button', disabled: !!x.asked,
+  text: x.asked ? 'Asked' : label, onclick: () => {
+    asking = { from, ref: x.ref, format: x.format, name: x.name };
+    $('ask-title').textContent = `Ask about ${x.name}`;
+    $('ask-text').value = ''; $('ask-error').hidden = true;
+    $('ask-dialog').showModal(); $('ask-text').focus();
+  } });
+async function sendQuestion(ev) {
+  ev.preventDefault();
+  try {
+    await api('POST', '/admin/questions', { ...asking, question: $('ask-text').value });
+    $('ask-dialog').close();
+    await load(); status('Asked. Their app shows it the next time it looks, usually within a day of being open.');
+  } catch (e) { $('ask-error').textContent = e.message; $('ask-error').hidden = false; }
+}
+
 function render() {
   const plugins = data.compat?.plugins || [];
   const failing = plugins.filter((x) => x.fails > 0).sort((a, b) => b.fails - a.fails || a.name.localeCompare(b.name));
@@ -173,6 +195,7 @@ function render() {
     tile(failing.length, 'fail to start', '#fails'),
     tile(data.logs.reduce((n, l) => n + l.logs, 0), 'logs sent', '#said'),
     tile(data.autologs.length, 'crashed or would not open', '#autologs'),
+    tile(data.questions.filter((q) => q.state === 'answered').length, 'questions answered', '#questions'),
     tile(data.scripts.length, 'scripts not understood', '#scripts'),
     tile(data.reports.length, 'flagged in the library', '#reports'),
     tile(poorlyRated().length, 'rated poorly (2.5 stars or less)', '#ratings'));
@@ -183,15 +206,26 @@ function render() {
         x.note ? el('span', {}, ' — “', el('span', { text: x.note }), '”') : null),
       el('span', { class: 'on', text: [formatDate(x.day), x.appVersion && 'VST Environment ' + x.appVersion, x.distro, x.mail && 'asked for the mail when fixed'].filter(Boolean).join(' · ') }),
       x.fix && el('span', { class: 'on fixnote ' + x.fix.state, text: FIX_SAYS[x.fix.state](x.fix) })),
-    x.log && el('button', { class: 'button quiet small', type: 'button', text: 'Read the log', onclick: () => showLog(x.format, x.name) })))
+    x.log && el('button', { class: 'button quiet small', type: 'button', text: 'Read the log', onclick: () => showLog(x.format, x.name) }),
+    askButton('said', x)))
     : [el('li', { class: 'empty', text: 'Nobody has said anything does not work.' })]));
   $('said-confirmed').textContent = data.confirmed ? `${plural(data.confirmed, 'older answer')} left this list: someone on the fixed version said it works.` : '';
+
+  $('questions').replaceChildren(...(data.questions.length ? data.questions.map((q) => el('li', {},
+    el('div', {},
+      el('span', { class: 'reason' }, el('b', { text: q.name }), ` (${q.format}): `, el('span', { class: 'lines', text: q.question })),
+      q.state === 'answered' && el('span', { class: 'answer lines', text: q.answer }),
+      el('span', { class: 'on', text: questionState(q) })),
+    el('button', { class: 'button quiet small', type: 'button', text: q.state === 'waiting' ? 'Take it back' : 'Remove',
+      onclick: () => act(() => api('DELETE', `/admin/questions/${encodeURIComponent(q.id)}`)) })))
+    : [el('li', { class: 'empty', text: 'Nothing asked yet. Press Ask… beside a report on this page.' })]));
 
   $('autologs').replaceChildren(...(data.autologs.length ? data.autologs.map((x) => el('li', {},
     el('div', {},
       el('span', { class: 'reason' }, el('b', { text: x.name }), ` (${x.format === 'APP' ? 'App' : x.format}): ${x.what.replace (/^\([^)]*\)\s*/, '')}`),
       el('span', { class: 'on', text: `${plural(x.computers, 'computer')} · ${formatDate(x.newest)} · VST Environment ${x.appVersion}` })),
-    el('button', { class: 'button quiet small', type: 'button', text: 'Read the log', onclick: () => showLog(x.format, x.name, 'autologs') })))
+    el('button', { class: 'button quiet small', type: 'button', text: 'Read the log', onclick: () => showLog(x.format, x.name, 'autologs') }),
+    askButton('auto', x, x.computers > 1 ? 'Ask the newest…' : 'Ask…')))
     : [el('li', { class: 'empty', text: 'No logs were sent.' })]));
 
   $('fails').replaceChildren(...(failing.length ? failing.map((x) => el('li', {},
@@ -363,6 +397,8 @@ $('sign-out').addEventListener('click', () => { setSession(null); status(''); })
 $('refresh').addEventListener('click', load);
 $('search').addEventListener('input', renderAll);
 $('log-close').addEventListener('click', () => $('log-dialog').close());
+$('ask-form').addEventListener('submit', sendQuestion);
+$('ask-cancel').addEventListener('click', () => $('ask-dialog').close());
 $('dev-sign-in').addEventListener('submit', (ev) => {
   ev.preventDefault();
   const sub = $('dev-uid').value.trim() || 'admin-1';

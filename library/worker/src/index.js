@@ -1165,7 +1165,7 @@ async function compatVote (request, env) {
   if (!['works', 'broken', 'none'].includes (verdict)) throw new Fail (400, 'verdict is works, broken or none');
   const problem = verdict === 'broken' ? String (body.problem || 'other') : '';
   if (problem && !PROBLEMS.includes (problem)) throw new Fail (400, 'Not a problem from the list');
-  const note = problem === 'other' ? compatText (String (body.note || '').replace (/[\\/]/g, ' '), 200) : '';
+  const note = problem ? compatText (String (body.note || '').replace (/[\\/]/g, ' '), 200) : '';   // what they saw, whichever problem they picked
   // "Email me when it's fixed": only beside "does not work". The answer replaces the last one, address included.
   const email = verdict === 'broken' && body.email ? String (body.email).trim().toLowerCase() : '';
   if (email && (email.length > 254 || !EMAIL_RE.test (email))) throw new Fail (400, 'That does not look like an email address');
@@ -1175,8 +1175,10 @@ async function compatVote (request, env) {
   const forgetLog = env.DB.prepare ('DELETE FROM compat_logs WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name);
   // The plugin's log, when the person chose to send it with a "does not work" answer: text only, the end of it.
   const log = verdict === 'broken' && typeof body.log === 'string' ? body.log.replace (/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').slice (-LOG_MAX) : '';
+  // a question about it that nobody answered yet has no point once the person says it works, or takes the answer back
+  const forgetAsked = env.DB.prepare ("DELETE FROM compat_questions WHERE install = ? AND format = ? AND lower(name) = lower(?) AND state = 'waiting'").bind (install, format, name);
   if (verdict === 'none') {
-    await env.DB.batch ([env.DB.prepare ('DELETE FROM compat_votes WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name), forget, forgetLog]);
+    await env.DB.batch ([env.DB.prepare ('DELETE FROM compat_votes WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name), forget, forgetLog, forgetAsked]);
     return json ({ ok: true });
   }
   const mine = await env.DB.prepare ('SELECT COUNT(*) AS n FROM compat_votes WHERE install = ? AND day = ?').bind (install, day).first();
@@ -1187,7 +1189,7 @@ async function compatVote (request, env) {
     env.DB.prepare ('DELETE FROM compat_votes WHERE install = ? AND format = ? AND lower(name) = lower(?)').bind (install, format, name),
     env.DB.prepare ('INSERT INTO compat_votes (install, format, name, vendor, version, verdict, problem, note, appVersion, distro, day) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
       .bind (install, format, name, compatText (body.vendor, 60), compatText (body.version, 30), verdict, problem, note, appVersion, distro, day),
-    forget, forgetLog,
+    forget, forgetLog, ...(verdict === 'works' ? [forgetAsked] : []),
   ]);
   let logged = false;
   if (log.trim()) {
@@ -1268,7 +1270,7 @@ async function adminAutoLogs (request, env) {
   }
   // (with MAX(at), SQLite takes the bare columns from that newest row)
   const rows = (await env.DB.prepare (
-    `SELECT format, name, what, appVersion, COUNT(*) AS computers, MAX(at) AS newest
+    `SELECT rowid AS ref, format, name, what, appVersion, COUNT(*) AS computers, MAX(at) AS newest
      FROM auto_logs WHERE at >= ? GROUP BY format, lower(name) ORDER BY newest DESC LIMIT 300`).bind (since).all()).results || [];
   return json ({ items: rows });
 }
@@ -1320,9 +1322,10 @@ async function adminCompatSaid (request, env) {
   await needAdmin (request, env);
   const since = new Date (Date.now() - VOTE_DAYS * 86400000).toISOString().slice (0, 10);
   const rows = (await env.DB.prepare (
-    `SELECT v.format, v.name, v.vendor, v.version, v.problem, v.note, v.appVersion, v.distro, v.day,
+    `SELECT v.rowid AS ref, v.format, v.name, v.vendor, v.version, v.problem, v.note, v.appVersion, v.distro, v.day,
             EXISTS (SELECT 1 FROM compat_notify n WHERE n.install = v.install AND n.format = v.format AND lower(n.name) = lower(v.name)) AS mail,
-            EXISTS (SELECT 1 FROM compat_logs l WHERE l.install = v.install AND l.format = v.format AND lower(l.name) = lower(v.name)) AS log
+            EXISTS (SELECT 1 FROM compat_logs l WHERE l.install = v.install AND l.format = v.format AND lower(l.name) = lower(v.name)) AS log,
+            EXISTS (SELECT 1 FROM compat_questions q WHERE q.install = v.install AND q.format = v.format AND lower(q.name) = lower(v.name) AND q.state = 'waiting') AS asked
      FROM compat_votes v WHERE v.verdict = 'broken' AND v.day >= ? ORDER BY v.day DESC, v.name LIMIT 300`).bind (since).all()).results || [];
   // An answer older than a fix for it says "we think this is fixed"; once somebody on the fixed
   // version (or a later one) says it works, the fix is confirmed and the old answer leaves the list.
@@ -1333,7 +1336,7 @@ async function adminCompatSaid (request, env) {
   const said = [];
   for (const x of rows) {
     const fix = fixFor (fixes, x.format, x.name);
-    const line = { ...x, format: x.format === 'APP' ? 'App' : x.format, mail: !!x.mail, log: !!x.log };
+    const line = { ...x, format: x.format === 'APP' ? 'App' : x.format, mail: !!x.mail, log: !!x.log, asked: !!x.asked };
     if (fix && fix.status === 'fixed') {
       const before = olderThan (x.appVersion, fix.fixedIn);
       if (before && works.some ((w) => w.format === x.format && w.k === String (x.name).toLowerCase() && !olderThan (w.appVersion, fix.fixedIn))) { ++confirmed; continue; }
@@ -1342,6 +1345,83 @@ async function adminCompatSaid (request, env) {
     said.push (line);
   }
   return json ({ said, confirmed });
+}
+
+// ---- Questions about a report --------------------------------------------------------
+
+// Most people leave no address, and a report often needs one more fact. An admin
+// asks about one report; the app of the computer that sent it picks the question
+// up, shows it, and sends the answer back. Nobody learns who anybody is: the admin
+// names a report (its row), never a computer, and the app names only its own.
+const QUESTION_MAX = 500, ANSWER_MAX = 1000, QUESTION_DAYS = 180, QUESTIONS_WAITING = 3;
+
+function plainLines (v, max) {
+  // Text of several lines (an error message is often two): no control characters but the line break.
+  return typeof v === 'string' ? v.replace (/\r\n?/g, '\n').replace (/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim().slice (0, max) : '';
+}
+
+const forgetOldQuestions = (env) => env.DB.prepare ('DELETE FROM compat_questions WHERE at < ?')
+  .bind (new Date (Date.now() - QUESTION_DAYS * 86400000).toISOString()).run();
+
+function questionCaller (body) {
+  const id = String (body.id || '').toLowerCase(), appVersion = String (body.v || '');
+  if (!/^[0-9a-f]{32}$/.test (id) || !/^[0-9][0-9.]{0,19}$/.test (appVersion)) throw new Fail (400, 'Not something VST Environment sends');
+  return { id, appVersion };
+}
+
+// The app: what is waiting for this computer. POST, so its number is in no address or log of addresses.
+async function myQuestions (request, env) {
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const { id } = questionCaller (body), install = await compatInstall (env, id);
+  const since = new Date (Date.now() - QUESTION_DAYS * 86400000).toISOString();
+  const rows = (await env.DB.prepare ("SELECT id, format, name, question, at FROM compat_questions WHERE install = ? AND state = 'waiting' AND at >= ? ORDER BY at LIMIT 10")
+    .bind (install, since).all()).results || [];
+  if (rows.length) await env.DB.prepare ("UPDATE compat_questions SET fetched_at = ? WHERE install = ? AND state = 'waiting' AND fetched_at = ''").bind (now(), install).run();
+  return json ({ questions: rows.map ((q) => ({ ...q, format: q.format === 'APP' ? 'App' : q.format })) });
+}
+
+async function answerQuestion (request, env, qid) {
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const { id, appVersion } = questionCaller (body), install = await compatInstall (env, id);
+  const declined = body.declined === true, answer = declined ? '' : plainLines (body.answer, ANSWER_MAX);
+  if (!declined && !answer) throw new Fail (400, 'The answer is empty');
+  const done = await env.DB.prepare ("UPDATE compat_questions SET state = ?, answer = ?, answered_at = ?, appVersion = ? WHERE id = ? AND install = ? AND state = 'waiting'")
+    .bind (declined ? 'declined' : 'answered', answer, now(), appVersion, qid, install).run();
+  if (!done.meta?.changes) throw new Fail (404, 'That question is not waiting any more');
+  return json ({ ok: true });
+}
+
+// For admins: ask about one line of "said not to work" or "crashed or would not open".
+async function adminAsk (request, env) {
+  await needAdmin (request, env);
+  const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
+  const table = { said: 'compat_votes', auto: 'auto_logs' }[body.from], format = String (body.format || '').toUpperCase();
+  if (!table || !Number.isInteger (body.ref)) throw new Fail (400, 'About which report?');
+  const question = plainLines (body.question, QUESTION_MAX);
+  if (!question) throw new Fail (400, 'Write a question');
+  // the name too: a row's number can be given out again after its report is taken back
+  const about = await env.DB.prepare (`SELECT install, format, name FROM ${table} WHERE rowid = ? AND format = ? AND lower(name) = lower(?)`)
+    .bind (body.ref, format, String (body.name || '')).first();
+  if (!about) throw new Fail (404, 'That report is gone or was replaced. Refresh the page');
+  await forgetOldQuestions (env);
+  const waiting = await env.DB.prepare ("SELECT COUNT(*) AS n FROM compat_questions WHERE install = ? AND state = 'waiting'").bind (about.install).first();
+  if ((waiting?.n || 0) >= QUESTIONS_WAITING) throw new Fail (409, `This person already has ${QUESTIONS_WAITING} questions waiting`);
+  const id = [...crypto.getRandomValues (new Uint8Array (10))].map ((b) => b.toString (16).padStart (2, '0')).join ('');
+  await env.DB.prepare ('INSERT INTO compat_questions (id, install, format, name, question, at) VALUES (?,?,?,?,?,?)')
+    .bind (id, about.install, about.format, about.name, question, now()).run();
+  return json ({ ok: true, id }, 201);
+}
+
+async function adminQuestions (request, env) {
+  await needAdmin (request, env);
+  const rows = (await env.DB.prepare ('SELECT id, format, name, question, at, fetched_at AS fetched, state, answer, answered_at AS answered, appVersion FROM compat_questions ORDER BY max(at, answered_at) DESC LIMIT 200').all()).results || [];
+  return json ({ questions: rows.map ((q) => ({ ...q, format: q.format === 'APP' ? 'App' : q.format })) });
+}
+
+async function adminDropQuestion (request, env, id) {
+  await needAdmin (request, env);
+  await env.DB.prepare ('DELETE FROM compat_questions WHERE id = ?').bind (id).run();
+  return json ({ ok: true });
 }
 
 // ---- "Email me when it's fixed" -------------------------------------------------------
@@ -1647,6 +1727,11 @@ const routes = [
   ['GET',    /^\/v1\/admin\/compat\/logs$/,          (q, e) => adminCompatLogs (q, e)],
   ['GET',    /^\/v1\/admin\/autologs$/,              (q, e) => adminAutoLogs (q, e)],
   ['GET',    /^\/v1\/admin\/compat\/said$/,          (q, e) => adminCompatSaid (q, e)],
+  ['POST',   /^\/v1\/questions$/,                    (q, e) => myQuestions (q, e)],
+  ['POST',   /^\/v1\/questions\/([0-9a-f]{20})$/,    (q, e, m) => answerQuestion (q, e, m[1])],
+  ['GET',    /^\/v1\/admin\/questions$/,             (q, e) => adminQuestions (q, e)],
+  ['POST',   /^\/v1\/admin\/questions$/,             (q, e) => adminAsk (q, e)],
+  ['DELETE', /^\/v1\/admin\/questions\/([0-9a-f]{20})$/, (q, e, m) => adminDropQuestion (q, e, m[1])],
   ['GET',    /^\/v1\/admin\/players$/,               (q, e) => adminPlayers (q, e)],
   ['GET',    /^\/v1\/admin\/ratings$/,               (q, e) => adminRatings (q, e)],
   ['GET',    /^\/v1\/admin\/reports$/,               (q, e) => adminReports (q, e)],
@@ -1683,5 +1768,6 @@ export default {
   async scheduled (event, env, ctx) {
     ctx.waitUntil (notifyFixed (env).then ((r) => { if (r.sent.length || r.dropped) console.log ('fix mails:', JSON.stringify ({ sent: r.sent, kept: r.kept, dropped: r.dropped })); })
                                     .catch ((e) => console.error ('fix mails failed', e)));
+    ctx.waitUntil (forgetOldQuestions (env).catch ((e) => console.error ('old questions stayed', e)));
   },
 };

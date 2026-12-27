@@ -186,8 +186,8 @@ hash made with "compat" in it, so it cannot be matched to its check-ins.
 → `{ ok: true }`: what the person says about one plugin or store app, with no
 sign-in. The computer must have checked in during the last 30 days (403).
 `verdict` is `works`, `broken` (with `problem` one of `no-sound`, `display`,
-`licence`, `crash`, `other`; and for `other` a `note` of at most 200
-characters, slashes taken out, shown only to admins) or `none`, which takes the
+`licence`, `crash`, `other`; and a `note` of at most 200 characters, slashes
+taken out, shown only to admins) or `none`, which takes the
 vote back. One vote per computer per plugin: a new one replaces the last. At
 most 200 votes a day from one computer. Votes count for a year.
 
@@ -199,6 +199,18 @@ kept, 64,000 characters, for 90 days; at most 20 a day from one computer. It is
 no vote and counts nowhere. `GET /v1/admin/autologs` (admin) → `{ items: [{
 format, name, what, appVersion, computers, newest }] }`, or with `?format=&name=`
 the logs.
+
+`POST /v1/admin/questions` (admin) `{ from: "said"|"auto", ref, format, name, question }`
+→ `{ ok, id }`: a question (500 characters) to whoever sent one report; `ref` is
+the report's row, as `/v1/admin/compat/said` and `/v1/admin/autologs` give it.
+At most 3 wait for one computer (409). `GET` lists them with `state` (`waiting`,
+`answered`, `declined`), `fetched` and `answer`, never a computer; `DELETE
+/v1/admin/questions/<id>` removes one. `POST /v1/questions` `{ id, v }` →
+`{ questions: [{ id, format, name, question, at }] }`: what waits for this
+computer. `POST /v1/questions/<id>` `{ id, v, answer }` or `{ id, v, declined:
+true }` answers it, once (404 after that, or from another computer). The
+computer must have checked in (403). Gone after 180 days; one still waiting is
+dropped when the person says the item works or takes the answer back.
 
 `GET /v1/compat` → `{ min, days, fixes, plugins: [{ name, format, vendor, version, computers, installs, loads, fails, works, broken, brokenBefore?, problems, recipe, fix? }] }`:
 per plugin or app. `computers` is how many report or vote on it (a computer
