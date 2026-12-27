@@ -1369,12 +1369,38 @@ function questionCaller (body) {
   return { id, appVersion };
 }
 
+// "A fix is out: does it work now?", asked by the library itself. Once per fix, of a
+// computer that reported the plugin or app from an older version and now runs one with
+// the fix; at most one new one a day, never beyond what may wait, and not when an
+// admin's question about it waits, or was answered from a version with the fix.
+async function askAboutFixes (env, install, appVersion) {
+  const reports = (await env.DB.prepare (
+    `SELECT format, name, appVersion, day AS at FROM compat_votes WHERE install = ?1 AND verdict = 'broken'
+     UNION ALL SELECT format, name, appVersion, at FROM auto_logs a WHERE install = ?1
+       AND NOT EXISTS (SELECT 1 FROM compat_votes v WHERE v.install = ?1 AND v.format = a.format AND lower(v.name) = lower(a.name))
+     ORDER BY at DESC LIMIT 100`).bind (install).all()).results || [];
+  if (!reports.length) return;
+  const fixes = await vstenvFixes (env);
+  const due = reports.map ((x) => ({ ...x, fix: fixFor (fixes, x.format, x.name) }))
+    .filter ((x) => x.fix && x.fix.status === 'fixed' && olderThan (x.appVersion, x.fix.fixedIn) && !olderThan (appVersion, x.fix.fixedIn));
+  if (!due.length) return;
+  const asked = (await env.DB.prepare ('SELECT format, lower(name) AS k, state, fix, appVersion, at FROM compat_questions WHERE install = ?').bind (install).all()).results || [];
+  const dayAgo = new Date (Date.now() - 86400000).toISOString();
+  if (asked.filter ((q) => q.state === 'waiting').length >= QUESTIONS_WAITING || asked.some ((q) => q.fix && q.at > dayAgo)) return;
+  const x = due.find ((d) => !asked.some ((q) => q.format === d.format && q.k === d.name.toLowerCase()
+    && (q.state === 'waiting' || q.fix === d.fix.fixedIn || (q.state === 'answered' && !olderThan (q.appVersion, d.fix.fixedIn)))));
+  if (!x) return;
+  await env.DB.prepare ('INSERT INTO compat_questions (id, install, format, name, question, at, fix) VALUES (?,?,?,?,?,?,?)')
+    .bind (questionId(), install, x.format, x.name, `${x.name} had a problem on this computer. VST Environment ${x.fix.fixedIn} changed something that should fix it, and you have that version now. Does it work now? If not, what still happens?`, now(), x.fix.fixedIn).run();
+}
+
 // The app: what is waiting for this computer. POST, so its number is in no address or log of addresses.
 async function myQuestions (request, env) {
   const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
-  const { id } = questionCaller (body), install = await compatInstall (env, id);
+  const { id, appVersion } = questionCaller (body), install = await compatInstall (env, id);
+  await askAboutFixes (env, install, appVersion).catch ((e) => console.error ('no question about a fix', e));
   const since = new Date (Date.now() - QUESTION_DAYS * 86400000).toISOString();
-  const rows = (await env.DB.prepare ("SELECT id, format, name, question, at FROM compat_questions WHERE install = ? AND state = 'waiting' AND at >= ? ORDER BY at LIMIT 10")
+  const rows = (await env.DB.prepare ("SELECT id, format, name, question, at, fix FROM compat_questions WHERE install = ? AND state = 'waiting' AND at >= ? ORDER BY at LIMIT 10")
     .bind (install, since).all()).results || [];
   if (rows.length) await env.DB.prepare ("UPDATE compat_questions SET fetched_at = ? WHERE install = ? AND state = 'waiting' AND fetched_at = ''").bind (now(), install).run();
   return json ({ questions: rows.map ((q) => ({ ...q, format: q.format === 'APP' ? 'App' : q.format })) });
@@ -1384,12 +1410,37 @@ async function answerQuestion (request, env, qid) {
   const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
   const { id, appVersion } = questionCaller (body), install = await compatInstall (env, id);
   const declined = body.declined === true, answer = declined ? '' : plainLines (body.answer, ANSWER_MAX);
-  if (!declined && !answer) throw new Fail (400, 'The answer is empty');
-  const done = await env.DB.prepare ("UPDATE compat_questions SET state = ?, answer = ?, answered_at = ?, appVersion = ? WHERE id = ? AND install = ? AND state = 'waiting'")
-    .bind (declined ? 'declined' : 'answered', answer, now(), appVersion, qid, install).run();
+  const works = declined || typeof body.works !== 'boolean' ? '' : body.works ? 'yes' : 'no';
+  if (!declined && !answer && !works) throw new Fail (400, 'The answer is empty');
+  const done = await env.DB.prepare ("UPDATE compat_questions SET state = ?, answer = ?, answered_at = ?, appVersion = ?, works = ? WHERE id = ? AND install = ? AND state = 'waiting'")
+    .bind (declined ? 'declined' : 'answered', answer, now(), appVersion, works, qid, install).run();
   if (!done.meta?.changes) throw new Fail (404, 'That question is not waiting any more');
+  if (works) await fixAnswered (env, install, qid, works, answer, appVersion, String (body.distro || 'linux').toLowerCase(), works === 'no' && typeof body.log === 'string' ? body.log : '');
   return json ({ ok: true });
 }
+
+// "Does it work now?" answered yes or no: their report says so too. Yes makes it a "works"
+// and drops the logs; no puts it back among what does not work, from the version they have.
+async function fixAnswered (env, install, qid, works, answer, appVersion, distro, log) {
+  const q = await env.DB.prepare ("SELECT format, name FROM compat_questions WHERE id = ? AND fix <> ''").bind (qid).first();
+  if (!q) return;
+  const item = [install, q.format, q.name], WHERE = 'WHERE install = ? AND format = ? AND lower(name) = lower(?)';
+  const had = await env.DB.prepare (`SELECT vendor, version, problem, note, distro FROM compat_votes ${WHERE}`).bind (...item).first();
+  if (!/^[a-z0-9._-]{1,32}$/.test (distro)) distro = 'linux';
+  const yes = works === 'yes', note = yes ? '' : compatText (answer.replace (/[\\/\n]/g, ' '), 200) || had?.note || '';
+  const text = log.replace (/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').slice (-LOG_MAX);
+  await env.DB.batch ([
+    env.DB.prepare (`DELETE FROM compat_votes ${WHERE}`).bind (...item),
+    env.DB.prepare ('INSERT INTO compat_votes (install, format, name, vendor, version, verdict, problem, note, appVersion, distro, day) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+      .bind (...item, had?.vendor || '', had?.version || '', yes ? 'works' : 'broken', yes ? '' : had?.problem || 'other', note, appVersion, had?.distro || distro, now().slice (0, 10)),
+    env.DB.prepare (`DELETE FROM auto_logs ${WHERE}`).bind (...item),
+    ...(yes || text.trim() ? [env.DB.prepare (`DELETE FROM compat_logs ${WHERE}`).bind (...item)] : []),
+    ...(yes ? [env.DB.prepare (`DELETE FROM compat_notify ${WHERE}`).bind (...item)] : []),
+    ...(!yes && text.trim() ? [env.DB.prepare ('INSERT INTO compat_logs (install, format, name, log, appVersion, distro, at) VALUES (?,?,?,?,?,?,?)').bind (...item, text, appVersion, had?.distro || distro, now())] : []),
+  ]);
+}
+
+const questionId = () => [...crypto.getRandomValues (new Uint8Array (10))].map ((b) => b.toString (16).padStart (2, '0')).join ('');
 
 // For admins: ask about one line of "said not to work" or "crashed or would not open".
 async function adminAsk (request, env) {
@@ -1406,7 +1457,7 @@ async function adminAsk (request, env) {
   await forgetOldQuestions (env);
   const waiting = await env.DB.prepare ("SELECT COUNT(*) AS n FROM compat_questions WHERE install = ? AND state = 'waiting'").bind (about.install).first();
   if ((waiting?.n || 0) >= QUESTIONS_WAITING) throw new Fail (409, `This person already has ${QUESTIONS_WAITING} questions waiting`);
-  const id = [...crypto.getRandomValues (new Uint8Array (10))].map ((b) => b.toString (16).padStart (2, '0')).join ('');
+  const id = questionId();
   await env.DB.prepare ('INSERT INTO compat_questions (id, install, format, name, question, at) VALUES (?,?,?,?,?,?)')
     .bind (id, about.install, about.format, about.name, question, now()).run();
   return json ({ ok: true, id }, 201);
@@ -1414,7 +1465,7 @@ async function adminAsk (request, env) {
 
 async function adminQuestions (request, env) {
   await needAdmin (request, env);
-  const rows = (await env.DB.prepare ('SELECT id, format, name, question, at, fetched_at AS fetched, state, answer, answered_at AS answered, appVersion FROM compat_questions ORDER BY max(at, answered_at) DESC LIMIT 200').all()).results || [];
+  const rows = (await env.DB.prepare ('SELECT id, format, name, question, at, fetched_at AS fetched, state, answer, answered_at AS answered, appVersion, fix, works FROM compat_questions ORDER BY max(at, answered_at) DESC LIMIT 200').all()).results || [];
   return json ({ questions: rows.map ((q) => ({ ...q, format: q.format === 'APP' ? 'App' : q.format })) });
 }
 
@@ -1493,6 +1544,55 @@ function escapeHtml (t) { return String (t).replace (/&/g, '&amp;').replace (/</
 async function devNotifyFixed (request, env) {
   if (!env.DEV_FAKE_MAIL) throw new Fail (404, 'There is no such call');
   return json (await notifyFixed (env));
+}
+
+// ---- The keeper's daily mail -----------------------------------------------------------
+
+// One mail a day, to DIGEST_TO (a secret: the address is in no file): what people
+// answered, said does not work, and what failed by itself, on the days since the last
+// one, each a whole day (UTC). Nothing new, no mail. A mail that could not be sent is
+// tried again on the next run, with the same days.
+const DIGEST_HOUR = 12, DIGEST_LINES = 40;
+const PROBLEM_WORDS = { 'no-sound': 'no sound', display: 'its window looks wrong', licence: 'the licence or sign-in fails', crash: 'crashes', other: 'something else' };
+
+async function sendDigest (env, at = new Date()) {
+  if (!env.DIGEST_TO || (!env.DEV_FAKE_MAIL && (!emailConfigured (env) || await mailPausedUntil (env)))) return { sent: false, why: 'no mail is set up' };
+  const today = at.toISOString().slice (0, 10);
+  if (at.getUTCHours() < DIGEST_HOUR) return { sent: false, why: 'later today' };
+  const row = await env.DB.prepare ("SELECT value FROM library_state WHERE key = 'digest_until'").first();
+  const since = row ? row.value : new Date (at.getTime() - 86400000).toISOString().slice (0, 10);
+  if (since >= today) return { sent: false, why: 'sent today' };
+  const all = async (sql) => (await env.DB.prepare (sql).bind (since, today).all()).results || [];
+  const answers = await all ("SELECT format, name, question, answer, state, works, fix, appVersion FROM compat_questions WHERE state <> 'waiting' AND answered_at >= ? AND answered_at < ? ORDER BY answered_at");
+  const said = await all ("SELECT format, name, problem, note, appVersion, distro FROM compat_votes WHERE verdict = 'broken' AND day >= ? AND day < ? ORDER BY day, name");
+  const failed = await all ('SELECT format, name, what, appVersion, distro FROM auto_logs WHERE at >= ? AND at < ? ORDER BY at');
+  const kind = (x) => `${x.name} (${x.format === 'APP' ? 'App' : x.format})`, one = (t) => String (t).replace (/\s+/g, ' ').trim();
+  const part = (title, rows, line) => rows.length ? `${title} (${rows.length})\n` + rows.slice (0, DIGEST_LINES).map ((x) => '- ' + line (x)).join ('\n')
+    + (rows.length > DIGEST_LINES ? `\n- and ${rows.length - DIGEST_LINES} more` : '') : '';
+  const given = answers.filter ((x) => x.state === 'answered'), no = answers.length - given.length;
+  const parts = [
+    part ('Answers to questions', given, (x) => x.works === 'yes' ? `${kind (x)}: works now, with the fix in ${x.fix}` : x.works === 'no' ? `${kind (x)}: STILL does not work with the fix in ${x.fix}${x.answer ? `: "${one (x.answer)}"` : ''}`
+      : `${kind (x)}\n  Asked: ${one (x.question)}\n  Said: "${one (x.answer)}"`),
+    no ? `Chose not to answer: ${no}` : '',
+    part ('Said not to work', said, (x) => `${kind (x)}: ${PROBLEM_WORDS[x.problem] || x.problem}${x.note ? `: "${one (x.note)}"` : ''} [${x.appVersion}, ${x.distro}]`),
+    part ('Crashed or would not open', failed, (x) => `${kind (x)}: ${one (x.what)} [${x.appVersion}, ${x.distro}]`)].filter (Boolean);
+  const until = () => env.DB.prepare ("INSERT OR REPLACE INTO library_state (key, value) VALUES ('digest_until', ?)").bind (today).run();
+  if (!parts.length) { await until(); return { sent: false, why: 'nothing new' }; }
+  const page = (env.PAGE_URL || 'https://stagerig.org/library.html').replace (/library\.html.*$/, 'admin.html');
+  const text = parts.join ('\n\n') + `\n\nThe logs, and a button to ask about a report: ${page}\n\nWhat people wrote is quoted as they typed it. No mail comes on a day with nothing new.\n`;
+  const n = (k, word) => k ? `${k} ${word}${k === 1 ? '' : 's'}` : '';
+  const subject = 'VST Environment: ' + ([n (given.length, 'answer'), n (said.length + failed.length, 'new report')].filter (Boolean).join (', ') || 'questions declined');
+  if (!env.DEV_FAKE_MAIL) await env.EMAIL.send ({ to: env.DIGEST_TO, from: env.MAIL_FROM, subject, text,
+    html: '<p>' + escapeHtml (text).trim().replace (/\n\n/g, '</p><p>').replace (/\n/g, '<br>') + '</p>' });
+  await until();
+  return { sent: true, subject, ...(env.DEV_FAKE_MAIL ? { text } : {}) };
+}
+
+// Development only: the mail as of the given time.
+async function devDigest (request, env) {
+  if (!env.DEV_FAKE_MAIL) throw new Fail (404, 'There is no such call');
+  const body = await request.json().catch (() => ({}));
+  return json (await sendDigest (env, new Date (body.at || Date.now())));
 }
 
 // Per plugin or app: how many computers report or vote on it, how many of the
@@ -1723,6 +1823,7 @@ const routes = [
   ['POST',   /^\/v1\/scripts$/,                      (q, e) => psScripts (q, e)],
   ['GET',    /^\/v1\/admin\/scripts$/,               (q, e) => adminScripts (q, e)],
   ['POST',   /^\/v1\/dev\/notify-fixed$/,           (q, e) => devNotifyFixed (q, e)],
+  ['POST',   /^\/v1\/dev\/digest$/,                 (q, e) => devDigest (q, e)],
   ['GET',    /^\/v1\/admin\/compat$/,                (q, e) => adminCompat (q, e)],
   ['GET',    /^\/v1\/admin\/compat\/logs$/,          (q, e) => adminCompatLogs (q, e)],
   ['GET',    /^\/v1\/admin\/autologs$/,              (q, e) => adminAutoLogs (q, e)],
@@ -1768,6 +1869,7 @@ export default {
   async scheduled (event, env, ctx) {
     ctx.waitUntil (notifyFixed (env).then ((r) => { if (r.sent.length || r.dropped) console.log ('fix mails:', JSON.stringify ({ sent: r.sent, kept: r.kept, dropped: r.dropped })); })
                                     .catch ((e) => console.error ('fix mails failed', e)));
+    ctx.waitUntil (sendDigest (env).then ((r) => { if (r.sent) console.log ('daily mail sent'); }).catch ((e) => console.error ('daily mail failed', e && e.code, e && e.message)));
     ctx.waitUntil (forgetOldQuestions (env).catch ((e) => console.error ('old questions stayed', e)));
   },
 };

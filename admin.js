@@ -164,9 +164,9 @@ async function showLog(format, name, from = 'compat/logs') {
 
 // ---- Asking the person behind a report (they stay anonymous: the app carries it) ---------------
 
-const questionState = (q) => q.state === 'answered' ? `Answered ${formatDate(q.answered)} from VST Environment ${q.appVersion}`
+const questionState = (q) => (q.fix ? `Asked by itself, about the fix in ${q.fix}. ` : '') + (q.state === 'answered' ? `Answered ${formatDate(q.answered)} from VST Environment ${q.appVersion}`
   : q.state === 'declined' ? `They chose not to answer (${formatDate(q.answered)})`
-    : q.fetched ? `Asked ${formatDate(q.at)}; their app has it since ${formatDate(q.fetched)}` : `Asked ${formatDate(q.at)}; their app has not picked it up yet`;
+    : q.fetched ? `Asked ${formatDate(q.at)}; their app has it since ${formatDate(q.fetched)}` : `Asked ${formatDate(q.at)}; their app has not picked it up yet`);
 let asking = null;
 const askButton = (from, x, label = 'Ask…') => el('button', { class: 'button quiet small', type: 'button', disabled: !!x.asked,
   text: x.asked ? 'Asked' : label, onclick: () => {
@@ -214,7 +214,7 @@ function render() {
   $('questions').replaceChildren(...(data.questions.length ? data.questions.map((q) => el('li', {},
     el('div', {},
       el('span', { class: 'reason' }, el('b', { text: q.name }), ` (${q.format}): `, el('span', { class: 'lines', text: q.question })),
-      q.state === 'answered' && el('span', { class: 'answer lines', text: q.answer }),
+      q.state === 'answered' && el('span', { class: 'answer lines', text: [q.works === 'yes' ? 'It works now.' : q.works === 'no' ? 'It still does not work.' : '', q.answer].filter(Boolean).join(' ') }),
       el('span', { class: 'on', text: questionState(q) })),
     el('button', { class: 'button quiet small', type: 'button', text: q.state === 'waiting' ? 'Take it back' : 'Remove',
       onclick: () => act(() => api('DELETE', `/admin/questions/${encodeURIComponent(q.id)}`)) })))

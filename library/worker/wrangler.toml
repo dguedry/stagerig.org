@@ -10,7 +10,8 @@ compatibility_date = "2026-11-01"
 routes = [{ pattern = "library.stagerig.org", custom_domain = true }]
 
 # Where the page lives. Development adds localhost on its own.
-# Every three hours: mail the people who asked to hear when a plugin they reported is fixed.
+# Every three hours: mail the people who asked to hear when a plugin they reported is fixed;
+# and once a day, after 12:00 UTC, tell the keeper (secret DIGEST_TO) what is new.
 [triggers]
 crons = ["23 */3 * * *"]
 
@@ -40,7 +41,8 @@ migrations_dir = "migrations"
 binding = "FILES"
 bucket_name = "stagerig-library"
 
-# Secrets, not here (wrangler secret put <NAME>): SESSION_SECRET (any long
+# Secrets, not here (wrangler secret put <NAME>): DIGEST_TO (who gets the daily
+# mail; without it there is none), SESSION_SECRET (any long
 # random string; signs the sessions), GOOGLE_CLIENT_IDS (the OAuth client ids
 # a sign-in may be for, comma-separated: the page's Web client and StageRig's
 # Desktop client), and GOOGLE_DESKTOP_CLIENT_ID / GOOGLE_DESKTOP_CLIENT_SECRET

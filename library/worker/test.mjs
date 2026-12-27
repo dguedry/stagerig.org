@@ -3,6 +3,7 @@
 //
 //   wrangler d1 migrations apply stagerig-library --local
 //   wrangler dev --var DEV_FAKE_MAIL:1 --var DEV_LATEST:9.9.9 --var DEV_LATEST_VSTENV:0.1.300
+//               --var DIGEST_TO:keeper@example.org --var 'DEV_VSTENV_FIXES:...' (see "fixes.json" below)
 //                                  (in another terminal; the variables are for the email sign-in checks and the
 //                                   update checks, which then ask GitHub nothing; "does not work" needs 0.1.300)
 //   node test.mjs
@@ -771,6 +772,7 @@ else console.log ('  (signing in by email is not set up here: skipped)');
 
   // A question about a report, asked by an admin and answered in the app
   {
+    const written = (r) => (r.data.questions || []).filter ((q) => !q.fix);      // not the library's own "does it work now?"
     const name = 'Ask Test Synth ' + stamp, mine = { id: machine, v: '0.1.300' };
     const say = (extra) => call ('POST', '/v1/compat/vote', { body: { ...mine, distro: 'fedora', format: 'VST3', name, verdict: 'broken', problem: 'licence', note: 'It says: not activated', ...extra } });
     await say ({});
@@ -814,15 +816,67 @@ else console.log ('  (signing in by email is not set up here: skipped)');
       ok (r.data.questions.find ((y) => y.id === second)?.answer === '', 'and then nothing they typed is kept');
       await ask ({}); await ask ({}); await ask ({}); r = await ask ({}); ok (r.status === 409, 'not more than three at a time');
       await say ({ verdict: 'works' });
-      r = await call ('POST', '/v1/questions', { body: mine }); ok (r.data.questions.length === 0, 'saying it works now drops what was still waiting');
+      r = await call ('POST', '/v1/questions', { body: mine }); ok (written (r).length === 0, 'saying it works now drops what was still waiting');
       r = await call ('GET', '/v1/admin/autologs', { token: admin.token });
       const auto = r.data.items?.find ((y) => y.name === 'Auto Test ' + stamp);
       r = await call ('POST', '/v1/admin/questions', { token: admin.token, body: { from: 'auto', ref: auto?.ref, format: 'APP', name: auto?.name, question: 'What did you click?' } });
       ok (r.status === 201, 'a log the app sent can be asked about too');
       const third = r.data.id;
-      r = await call ('POST', '/v1/questions', { body: mine }); ok (r.data.questions?.[0]?.format === 'App', 'with the app\'s own word for a program');
+      r = await call ('POST', '/v1/questions', { body: mine }); ok (written (r)[0]?.format === 'App', 'with the app\'s own word for a program');
       await call ('DELETE', '/v1/admin/questions/' + third, { token: admin.token });
-      r = await call ('POST', '/v1/questions', { body: mine }); ok (r.data.questions.length === 0, 'an admin can take a question back');
+      r = await call ('POST', '/v1/questions', { body: mine }); ok (written (r).length === 0, 'an admin can take a question back');
+    }
+  }
+
+  // "A fix is out: does it work now?", asked by itself (needs DEV_VSTENV_FIXES with Fix Test Synth fixed in 0.1.300, and --local d1)
+  {
+    const { execSync } = await import ('node:child_process');
+    const sql = (q) => { try { execSync (`npx wrangler d1 execute stagerig-library --local --command "${q}"`, { stdio: 'ignore' }); return true; } catch { return false; } };
+    const me = { id: 'd'.repeat (24) + String (stamp).padStart (8, '0'), v: '0.1.300' }, fix = 'Fix Test Synth';
+    await call ('GET', '/v1/checkin?app=vstenv&v=0.1.300&distro=fedora&id=' + me.id);
+    const say = (name) => call ('POST', '/v1/compat/vote', { body: { ...me, distro: 'fedora', format: 'VST3', name, verdict: 'broken', problem: 'crash', note: 'old note ' + stamp } });
+    const mine = async (v = me.v) => (await call ('POST', '/v1/questions', { body: { ...me, v } })).data.questions || [];
+    await say (fix);
+    ok ((await mine()).length === 0, 'a report made with the fix in place is not asked about');
+    const older = sql (`UPDATE compat_votes SET appVersion = '0.1.290' WHERE note = 'old note ${stamp}'`);
+    let qs = older ? await mine ('0.1.299') : [];
+    ok (qs.length === 0, 'nor is a computer that does not have the fix yet');
+    if (older) qs = await mine();
+    if (!older || (!qs.length && !(await call ('GET', '/v1/compat')).data.plugins?.some ((x) => x.name === fix && x.fix))) console.log ('  (skipped: start wrangler dev with DEV_VSTENV_FIXES for the questions about fixes)');
+    else {
+      ok (qs.length === 1 && qs[0].fix === '0.1.300' && qs[0].name === fix && qs[0].question.includes ('Does it work now?'), 'one that now has the fix is asked whether it works');
+      ok ((await mine()).length === 1, 'once');
+      const reply = (extra, q = qs[0]) => call ('POST', '/v1/questions/' + q.id, { body: { ...me, distro: 'fedora', ...extra } });
+      r = await reply ({ works: false, answer: 'Still black ' + stamp, log: 'fresh log ' + stamp }); ok (r.status === 200, 'no is an answer');
+      const admins = async (path) => (await call ('GET', path, { token: admin.token })).data;
+      if (admin.admin) {
+        const line = (await admins ('/v1/admin/compat/said')).said.find ((x) => x.note === 'Still black ' + stamp);
+        ok (line && line.appVersion === '0.1.300' && line.problem === 'crash' && line.fix?.state === 'again', 'and the report says the fix did not hold');
+        ok ((await admins ('/v1/admin/compat/logs?format=VST3&name=' + encodeURIComponent (fix))).logs.some ((l) => l.log.includes ('fresh log ' + stamp)), 'with a new log');
+      }
+      ok ((await mine()).length === 0, 'the same fix is not asked about twice');
+      sql (`DELETE FROM compat_questions WHERE answer = 'Still black ${stamp}'`); sql (`UPDATE compat_votes SET appVersion = '0.1.290' WHERE note = 'Still black ${stamp}'`);
+      qs = await mine(); r = qs[0] ? await reply ({ works: true }) : r;
+      ok (qs.length === 1 && r.status === 200, 'yes needs no words');
+      if (admin.admin) {
+        ok (!(await admins ('/v1/admin/compat/said')).said.some ((x) => x.note === 'Still black ' + stamp), 'and the report is off the list');
+        ok ((await admins ('/v1/admin/questions')).questions.some ((q) => q.works === 'yes' && q.fix === '0.1.300'), 'the admin sees the yes');
+      }
+      // the daily mail (DEV_FAKE_MAIL and DIGEST_TO)
+      const day = 86400000, noon = (n) => new Date (Math.floor (Date.now() / day) * day + n * day + 12.5 * 3600000).toISOString();
+      const digest = async (n, morning = false) => (await call ('POST', '/v1/dev/digest', { body: { at: morning ? noon (n).replace ('T12', 'T06') : noon (n) } }));
+      sql ("DELETE FROM library_state WHERE key = 'digest_until'");
+      let d = await digest (1, true);
+      if (d.status === 404 || d.data.why === 'no mail is set up') console.log ('  (skipped: start wrangler dev with DEV_FAKE_MAIL and DIGEST_TO for the daily mail)');
+      else {
+        ok (d.data.sent === false, 'no daily mail in the night');
+        d = (await digest (1)).data;
+        ok (d.sent && d.text.includes (`${fix} (VST3): works now`) && d.text.includes ('Said not to work') && !d.text.includes (me.id), 'the daily mail says what came in, and nothing about whose it is');
+        ok ((await digest (1)).data.why === 'sent today', 'one a day');
+        ok ((await digest (9)).data.why === 'nothing new', 'and none when nothing is new');
+        sql ("DELETE FROM library_state WHERE key = 'digest_until'");
+      }
+      await call ('POST', '/v1/compat/vote', { body: { ...me, distro: 'fedora', format: 'VST3', name: fix, verdict: 'none' } });      // the next run counts votes for it
     }
   }
 

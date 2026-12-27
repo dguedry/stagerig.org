@@ -206,11 +206,22 @@ the report's row, as `/v1/admin/compat/said` and `/v1/admin/autologs` give it.
 At most 3 wait for one computer (409). `GET` lists them with `state` (`waiting`,
 `answered`, `declined`), `fetched` and `answer`, never a computer; `DELETE
 /v1/admin/questions/<id>` removes one. `POST /v1/questions` `{ id, v }` →
-`{ questions: [{ id, format, name, question, at }] }`: what waits for this
+`{ questions: [{ id, format, name, question, at, fix }] }`: what waits for this
 computer. `POST /v1/questions/<id>` `{ id, v, answer }` or `{ id, v, declined:
 true }` answers it, once (404 after that, or from another computer). The
 computer must have checked in (403). Gone after 180 days; one still waiting is
 dropped when the person says the item works or takes the answer back.
+
+A question with `fix` (a version) is the library's own: a computer that reported
+an item from a version older than its fix in `fixes.json`, and now asks from one
+that has it, gets "does it work now?": once per fix, at most one new one a day,
+and not beside an admin's question about it. It is answered with `works: true` or
+`false` (words optional; with `false`, `log` and `distro` too), and the report
+follows: a "works" vote and the logs gone, or "does not work" from that version.
+
+A daily mail, after 12:00 UTC, tells the keeper (secret `DIGEST_TO`) the answers,
+reports and automatic logs of the whole days since the last one; none when
+nothing is new. It names no computer and no address.
 
 `GET /v1/compat` → `{ min, days, fixes, plugins: [{ name, format, vendor, version, computers, installs, loads, fails, works, broken, brokenBefore?, problems, recipe, fix? }] }`:
 per plugin or app. `computers` is how many report or vote on it (a computer
