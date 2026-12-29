@@ -184,6 +184,26 @@ async function sendQuestion(ev) {
   } catch (e) { $('ask-error').textContent = e.message; $('ask-error').hidden = false; }
 }
 
+// ---- PowerShell scripts: which ones VST Environment has learned since ---------------------------
+// Add a line here when tools/psshim in vstenv learns a kind of script: `is` tells it from the
+// script's text, `in` is the first version that carries it out.
+const SCRIPT_FIXES = [
+  { is: (t) => /Get-AuthenticodeSignature/i.test(t) && /ConvertTo-Json/i.test(t) && !/where/i.test(t), in: '0.1.337', what: 'it checks who signed the download' },
+  { is: (t) => /^\W*ConvertTo-Json test\W*$/i.test(t), in: '0.1.337', what: 'it gives the answer the program looks for' },
+];
+const olderThan = (a, b) => {
+  const [x, y] = [a, b].map((v) => String(v).split('.').map(Number));
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
+  return false;
+};
+function scriptFix(x) {
+  const fix = SCRIPT_FIXES.find((f) => f.is(x.text));
+  if (!fix) return null;
+  return olderThan(x.appVersion, fix.in)
+    ? { state: 'fixed', says: `Fixed in ${fix.in}: ${fix.what}.` }
+    : { state: 'again', says: `Fixed in ${fix.in}, but sent again from ${x.appVersion}: worth another look.` };
+}
+
 function render() {
   const plugins = data.compat?.plugins || [];
   const failing = plugins.filter((x) => x.fails > 0).sort((a, b) => b.fails - a.fails || a.name.localeCompare(b.name));
@@ -196,7 +216,7 @@ function render() {
     tile(data.logs.reduce((n, l) => n + l.logs, 0), 'logs sent', '#said'),
     tile(data.autologs.length, 'crashed or would not open', '#autologs'),
     tile(data.questions.filter((q) => q.state === 'answered').length, 'questions answered', '#questions'),
-    tile(data.scripts.length, 'scripts not understood', '#scripts'),
+    tile(data.scripts.filter((x) => scriptFix(x)?.state !== 'fixed').length, 'scripts not understood, not fixed', '#scripts'),
     tile(data.reports.length, 'flagged in the library', '#reports'),
     tile(poorlyRated().length, 'rated poorly (2.5 stars or less)', '#ratings'));
 
@@ -236,10 +256,11 @@ function render() {
     hasLog(x.format, x.name) && el('button', { class: 'button quiet small', type: 'button', text: 'Read the log', onclick: () => showLog(x.format, x.name) })))
     : [el('li', { class: 'empty', text: 'Nothing failed to start.' })]));
 
-  $('scripts').replaceChildren(...(data.scripts.length ? data.scripts.map((x) => el('li', {},
+  $('scripts').replaceChildren(...(data.scripts.length ? data.scripts.map((x) => [x, scriptFix(x)]).sort((a, b) => (a[1]?.state === 'fixed') - (b[1]?.state === 'fixed')).map(([x, fix]) => el('li', {},
     el('div', {},
       el('span', { class: 'reason' }, el('b', { text: x.app || 'Unknown program' }), ': ', el('code', { text: x.text.split('\n')[0].slice(0, 160) })),
-      el('span', { class: 'on', text: `${plural(x.computers, 'computer')} · ran ${plural(x.runs, 'time')} · ${formatDate(x.newest)} · VST Environment ${x.appVersion}` })),
+      el('span', { class: 'on', text: `${plural(x.computers, 'computer')} · ran ${plural(x.runs, 'time')} · ${formatDate(x.newest)} · VST Environment ${x.appVersion}` }),
+      fix && el('span', { class: 'on fixnote ' + fix.state, text: fix.says })),
     el('button', { class: 'button quiet small', type: 'button', text: 'Read it', onclick: () => {
       $('log-title').textContent = x.app || 'Unknown program'; $('log-text').textContent = x.text; $('log-dialog').showModal();
     } })))
