@@ -189,6 +189,8 @@ code { font-family: var(--mono); font-size: .9em; }
 .needs tbody th { color: var(--white); font: 600 16px/1.4 var(--display); }
 .needs small { display: block; color: var(--soft); font: 400 14.5px/1.45 var(--body); }
 .needs td:nth-child(3) { color: var(--amber); font-weight: 600; }
+.needs-arch { max-width: 46em; margin-bottom: 24px; padding-left: 16px; border-left: 3px solid var(--amber); }
+.needs-arch strong { color: var(--white); }
 .needs-note { color: var(--soft); font-size: 15.5px; max-width: 46em; margin-top: 18px; }
 @media (max-width: 760px) {
   .needs thead { position: absolute; left: -9999px; }
