@@ -126,7 +126,7 @@ one `.stagerig-song`, by StageRig or by the web page (`songfile.js`).
 | `GET /v1/admin/banned` | admin | `{ banned: [{ uid, reason, createdAt }] }` |
 | `PUT /v1/admin/banned/{uid}` | admin | `{ reason }`: bans (their sounds stay, hide them separately) |
 | `DELETE /v1/admin/banned/{uid}` | admin | unbans |
-| `GET /v1/admin/players?app=` | admin | how many computers run StageRig with its update check on (`app=vstenv`: VST Environment with its count on; StageRig when left out): `{ app, today, week, month, ever, versions: [{ name, n }], distros: [{ name, n }], days: [{ day, n }] }`, the lists over the last 30 days |
+| `GET /v1/admin/players?app=` | admin | how many computers run StageRig with its update check on (`app=vstenv`: VST Environment with its count on, `app=stagerig-os`: StageRig OS; StageRig when left out): `{ app, today, week, month, ever, versions: [{ name, n }], distros: [{ name, n }], days: [{ day, n }] }`, the lists over the last 30 days |
 
 Errors are `{ "error": "a sentence for the player" }` with the status: 400 a
 bad request, 401 sign in, 403 not allowed (banned, not the owner), 404, 413
@@ -161,6 +161,15 @@ table with `app` = `vstenv`: `id` 32 hex digits made once for that computer
 `/run/host/os-release` inside the Flatpak), kept as a keyed hash with the
 app's name in it, so a computer running both apps cannot be matched across
 them. `app=stagerig` is refused (400): StageRig counts through `/v1/latest`.
+
+## StageRig OS's count
+
+`GET /v1/checkin?app=stagerig-os&v=<version>&id=<install>&distro=<name>` →
+`{ ok: true, counted, version, url }`, with the newest version in its apt
+repository. It asks after a login, at most once a day, unless
+`/etc/stagerig-os/no-update-check` exists. The rules, the table and the keyed
+hash are as above, with `app` = `stagerig-os`. A rig left logged in for days
+asks only on the first, so the 30-day number is the one to go by.
 
 ## VST Environment's compatibility report
 

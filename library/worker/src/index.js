@@ -927,6 +927,15 @@ const PACKAGES = 'https://dguedry.github.io/stagerig/apt/dists/stable/main/binar
 // a flood of made-up numbers would cost the database.
 const CHECKINS_A_DAY = 50000;
 
+// The newest version of a package in an apt repository's Packages list.
+function newestPackage (list, name) {
+  return list.split (/\n\s*\n/)
+    .filter ((b) => b.split ('\n').includes ('Package: ' + name))
+    .map ((b) => (/^Version: ([0-9][0-9.]{0,19})$/m.exec (b) || [])[1]).filter (Boolean)
+    .sort ((a, b) => { const x = a.split ('.').map (Number), y = b.split ('.').map (Number);
+      for (let i = 0; i < Math.max (x.length, y.length); ++i) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; }).pop() || '';
+}
+
 async function latestRelease (env) {
   const row = await env.DB.prepare ("SELECT value FROM library_state WHERE key = 'latest_release'").first().catch (() => null);
   const known = row ? JSON.parse (row.value) : null;
@@ -939,11 +948,7 @@ async function latestRelease (env) {
   try {
     const r = await fetch (PACKAGES, { headers: { 'User-Agent': 'stagerig-library' } });
     if (r.ok) {
-      const versions = (await r.text()).split (/\n\s*\n/)
-        .filter ((b) => /^Package: stagerig$/m.test (b))
-        .map ((b) => (/^Version: ([0-9][0-9.]{0,19})$/m.exec (b) || [])[1]).filter (Boolean);
-      const newest = versions.sort ((a, b) => { const x = a.split ('.').map (Number), y = b.split ('.').map (Number);
-        for (let i = 0; i < Math.max (x.length, y.length); ++i) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; }).pop();
+      const newest = newestPackage (await r.text(), 'stagerig');
       if (newest) { tag = newest; page = RELEASE_TAG + newest; }
     }
     else console.log ('The package list said', r.status);
@@ -971,7 +976,7 @@ async function latestRelease (env) {
 }
 
 // One row per computer per day, for the app that asked; true when it was counted.
-const CHECKIN_APPS = ['stagerig', 'vstenv'];
+const CHECKIN_APPS = ['stagerig', 'vstenv', 'stagerig-os'];
 async function countInstall (env, app, q) {
   const id = (q.get ('id') || '').toLowerCase(), version = q.get ('v') || '', distro = (q.get ('distro') || 'linux').toLowerCase();
   // Counted only when all three look like what the apps send; answered either way.
@@ -1025,6 +1030,29 @@ async function latestVstenv (env) {
   return known;
 }
 
+// StageRig OS's newest version, as its apt repository serves it: looked up and
+// kept the same way.
+const STAGERIG_OS_PACKAGES = 'https://dguedry.github.io/stagerig-os/apt/dists/stable/main/binary-amd64/Packages';
+const STAGERIG_OS_TAG = 'https://github.com/dguedry/stagerig-os/releases/tag/v';
+
+async function latestStagerigOs (env) {
+  if (env.DEV_LATEST_STAGERIG_OS) return { version: env.DEV_LATEST_STAGERIG_OS, url: STAGERIG_OS_TAG + env.DEV_LATEST_STAGERIG_OS };
+  const row = await env.DB.prepare ("SELECT value FROM library_state WHERE key = 'latest_stagerig_os'").first().catch (() => null);
+  const known = row ? JSON.parse (row.value) : null;
+  if (known && Date.now() - Date.parse (known.fetchedAt) < LATEST_MINUTES * 60000) return known;
+  try {
+    const r = await fetch (STAGERIG_OS_PACKAGES, { headers: { 'Cache-Control': 'no-cache' } });
+    const version = r.ok ? newestPackage (await r.text(), 'stagerig-os') : '';
+    if (version) {
+      const fresh = { version, url: STAGERIG_OS_TAG + version, fetchedAt: now() };
+      await env.DB.prepare ("INSERT OR REPLACE INTO library_state (key, value) VALUES ('latest_stagerig_os', ?)").bind (JSON.stringify (fresh)).run();
+      return fresh;
+    }
+    console.log ('The StageRig OS package list said', r.status);
+  } catch (e) { console.error ('The StageRig OS package list did not answer', e); }
+  return known;
+}
+
 // What VST Environment fixed (in which version) or knows to be a problem, per
 // plugin or store app: vstenv/fixes.json, published by CI beside latest.json.
 // Looked up at most once an hour like latest.json; the last good copy is kept.
@@ -1071,14 +1099,14 @@ function olderThan (a, b) {
   return false;
 }
 
-// VST Environment's once-a-day update check: counted like StageRig's, and
-// answered with the newest version the Flatpak repository serves.
+// VST Environment's and StageRig OS's once-a-day update check: counted like
+// StageRig's, and answered with the newest version their repository serves.
 async function appCheckIn (request, env) {
   const q = new URL (request.url).searchParams;
   const app = (q.get ('app') || '').toLowerCase();
   if (!CHECKIN_APPS.includes (app) || app === 'stagerig') throw new Fail (400, 'Unknown app');
   const counted = await countInstall (env, app, q);
-  const latest = await latestVstenv (env).catch (() => null);
+  const latest = await (app === 'stagerig-os' ? latestStagerigOs : latestVstenv) (env).catch (() => null);
   return json ({ ok: true, counted, ...(latest ? { version: latest.version, url: latest.url } : {}) });
 }
 
@@ -1678,6 +1706,7 @@ async function publicFixes (env) {
 // Stars, 1 to 5, for a plugin: from StageRig (its own plugins and the Windows ones
 // VST Environment bridges) and from VST Environment. One per computer and plugin;
 // 0 takes it back. No sign-in: the computer must have checked in, as for a vote.
+const RATING_APPS = ['stagerig', 'vstenv'];
 const RATING_FORMATS = ['VST2', 'VST3', 'CLAP', 'LV2'];
 const RATINGS_A_DAY_EACH = 200, RATINGS_A_DAY = 50000;
 
@@ -1693,7 +1722,7 @@ async function ratingInstall (env, app, id) {
 async function ratePlugin (request, env) {
   const body = await request.json().catch (() => { throw new Fail (400, 'The request was not JSON'); });
   const app = String (body.app || '').toLowerCase(), id = String (body.id || '').toLowerCase(), appVersion = String (body.v || '');
-  if (!CHECKIN_APPS.includes (app) || !/^[0-9a-f]{32}$/.test (id) || !/^[0-9][0-9.]{0,19}$/.test (appVersion))
+  if (!RATING_APPS.includes (app) || !/^[0-9a-f]{32}$/.test (id) || !/^[0-9][0-9.]{0,19}$/.test (appVersion))
     throw new Fail (400, 'Not a rating StageRig or VST Environment sends');
   const format = String (body.format || '').toUpperCase(), name = compatText (body.name, 80);
   if (!RATING_FORMATS.includes (format) || !name) throw new Fail (400, 'Which plugin?');

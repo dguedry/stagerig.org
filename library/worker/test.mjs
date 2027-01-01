@@ -556,6 +556,20 @@ else console.log ('  (signing in by email is not set up here: skipped)');
     ok (r.status === 200 && r.data.app === 'stagerig' && !r.data.distros?.some ((d) => d.name === 'fedora'), 'StageRig\'s count leaves VST Environment out');
   }
 
+  // StageRig OS's count: the same table again, and it cannot rate plugins
+  r = await call ('GET', `/v1/checkin?app=stagerig-os&v=0.4.7&id=${machine}&distro=debian`);
+  ok (r.status === 200 && r.data.counted === true, 'StageRig OS checks in');
+  ok (/^[0-9]/.test (r.data.version || '') && /^https:\/\/github\.com\/dguedry\/stagerig-os\//.test (r.data.url || ''), 'and is told its newest version and where it is');
+  r = await call ('POST', '/v1/ratings', { body: { app: 'stagerig-os', id: machine, v: '0.4.7', format: 'VST3', name: 'Test Synth', stars: 5 } });
+  ok (r.status === 400, 'StageRig OS does not rate plugins');
+  if (admin.admin) {
+    r = await call ('GET', '/v1/admin/players?app=stagerig-os', { token: admin.token });
+    ok (r.status === 200 && r.data.app === 'stagerig-os' && r.data.today >= 1 && r.data.distros?.some ((d) => d.name === 'debian')
+        && !r.data.distros?.some ((d) => d.name === 'fedora'), 'an admin sees StageRig OS\'s installs apart from the others');
+    r = await call ('GET', '/v1/admin/players?app=vstenv', { token: admin.token });
+    ok (r.status === 200 && !r.data.distros?.some ((d) => d.name === 'debian'), 'VST Environment\'s count leaves StageRig OS out');
+  }
+
   // VST Environment's compatibility report
   const plugin = 'Test Synth ' + stamp;
   const report = (id, status, extra = []) => call ('POST', '/v1/compat', { body: { id, v: '0.1.203', distro: 'fedora',

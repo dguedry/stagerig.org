@@ -18,7 +18,7 @@ const FIX_SAYS = {
   known: () => 'A known problem, listed with a way around it.',
 };
 let session = null, emailRequest = null, emailSignIn = false, googleDrawn = false;
-let data = { said: [], compat: null, logs: [], scripts: [], questions: [], reports: [], banned: [], players: null, vstenv: null, sounds: [], recipes: [] };
+let data = { said: [], compat: null, logs: [], scripts: [], questions: [], reports: [], banned: [], players: null, vstenv: null, stagerigOs: null, sounds: [], recipes: [] };
 
 const $ = (id) => document.getElementById(id);
 function el(tag, attrs = {}, ...children) {
@@ -143,8 +143,9 @@ async function load() {
     get('/sounds?what=everything', { sounds: [] }), get('/recipes', { recipes: [] }),
     get('/admin/scripts', { scripts: [] }), get('/admin/autologs', { items: [] })]);
   const [ratings, questions] = await Promise.all([get('/admin/ratings', null), get('/admin/questions', { questions: [] })]);
+  const stagerigOs = await get('/admin/players?app=stagerig-os', null);
   data = { said: said.said || [], confirmed: said.confirmed || 0, compat, logs: logs.plugins || [], scripts: scripts.scripts || [], autologs: autologs.items || [], questions: questions.questions || [], reports: reports.reports || [], banned: banned.banned || [],
-           players, vstenv, sounds: sounds.sounds || [], recipes: recipes.recipes || [], ratings };
+           players, vstenv, stagerigOs, sounds: sounds.sounds || [], recipes: recipes.recipes || [], ratings };
   status('');
   render();
 }
@@ -279,6 +280,7 @@ function render() {
       + (packs.by.length ? packs.by.map((p) => `${packName(p.name)} ${p.n}`).join(', ') : 'none has a pack')
       + (packs.none ? `; ${packs.none} with none.` : '.');
   $('vstenv-installs').textContent = counted(data.vstenv);
+  $('os-installs').textContent = counted(data.stagerigOs);
   $('sharing').textContent = !data.compat ? 'The report is not available.'
     : `${plural(data.compat.computers, 'computer')} shared or answered, ${plural(plugins.length, 'plugin')} and apps.`;
 
