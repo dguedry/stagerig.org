@@ -300,7 +300,8 @@
       <h3>Audio</h3>
       <p>A native PipeWire and JACK client, 128-sample blocks by default,
         parallel plugin loading, and a late-block counter in the status
-        bar.</p>
+        bar. While it runs, StageRig keeps the processor at full speed and
+        out of deep sleep, so it is awake for the next buffer.</p>
     </li>
   </ul>
 
@@ -454,12 +455,14 @@ sudo apt update && sudo apt install stagerig</code></pre>
     <li>
       <h3>Kernel</h3>
       <p>Boots with full preemption and threaded interrupts, the options
-        Ubuntu Studio uses, on Ubuntu's standard kernel.</p>
+        Ubuntu Studio uses, on Ubuntu's standard kernel. Ubuntu's realtime
+        kernel is one command away if you want it.</p>
     </li>
     <li>
-      <h3>Realtime for every user</h3>
-      <p>Realtime priority and locked memory without joining a group or
-        editing a file.</p>
+      <h3>Your sound comes first</h3>
+      <p>Audio, and the USB port your interface is plugged into, go ahead of
+        the disk, the network and the graphics. No group to join and no file
+        to edit.</p>
     </li>
     <li>
       <h3>One sound system</h3>
@@ -468,8 +471,9 @@ sudo apt update && sudo apt install stagerig</code></pre>
     </li>
     <li>
       <h3>No background jobs</h3>
-      <p>No automatic updates, no screen blanking, no sleep, no file indexer.
-        You update when it suits you, with one command.</p>
+      <p>No automatic updates or update pop-ups, no screen blanking, no
+        sleep, no file indexer. You update when it suits you, with one
+        command.</p>
     </li>
     <li>
       <h3>Close the lid and keep playing</h3>
